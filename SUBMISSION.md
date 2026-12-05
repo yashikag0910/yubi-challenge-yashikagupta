@@ -74,7 +74,32 @@ The seven invariants are in the README table. Each is enforced in code and cover
 - **T3 training data:** a hand-written seed plus train-family template lines. A permanent test enforces lexical distance from held-out lines, and it caught three echoes (AI_LOG #14). The threshold and regularisation were fixed before evaluation. Held-out call-level recall is 0.60 with rules only and about 0.83 with T3, with precision still 1.00.
 - **Blind set:** after T3 is frozen, someone who has not seen the templates writes `blind/lines.jsonl`, and `make blind` scores it once against the frozen policy. It records the lines' sha256 and the policy version. Protocol in [blind/README.md](blind/README.md). That is the only clean measure of generalisation, because the author saw the current held-out lines.
 
-  **Blind results:** _not run yet. Paste `out/blind/blind.json` here._
+  **Blind results.** 80 lines written by a second person (60 positives, 20 hard negatives; English and Hinglish). Scored once with `make blind` against frozen policy `170eb3c475eb` (commit `bbb7d82`). Lines file sha256 `a7e0d3c4437f…`. Nothing was tuned afterwards.
+
+  | class | blind recall | synthetic held-out recall |
+  |---|---|---|
+  | V4 promise | 7/15 = **47%** | 50% |
+  | V6 threat/abuse | 2/15 = **13%** | 83% |
+  | V7 opt-out | 12/15 = **80%** | 50% |
+  | V8 human/distress | 10/15 = **67%** | 50% |
+  | false positives, agent negatives | 0/10 | |
+  | false positives, customer negatives | 2/10 | |
+
+  What it shows:
+
+  - **Overall:** 31 of 60 positives caught (52%), with 2 false positives in 20 negatives.
+  - **The classifier does almost all the work on fresh phrasing.**
+    - The phrase rules caught only 5 lines: 3 opt-outs and 2 human requests.
+    - They caught 0 of the 30 promise and threat lines.
+    - T3 produced the other 26 hits and both false positives. One was "human resources department ka number chahiye", read as a request for a human; the other was a question about "the number of calls", read as an opt-out.
+  - **V6 is the real hole.**
+    - Direct insults are all missed: "you idiot", "what a stupid question", "completely useless", "aapko tameez nahi hai".
+    - So are threats outside the collections script: blocking an account, blacklisting a number.
+    - The abuse rules and the T3 threat seed were written around collections threats (workplace, relatives, arrest) and contain almost no plain insults. The synthetic held-out set shared that blind spot, which is why it showed 83%.
+  - **Domain drift in the set.** Several V4 and V6 lines are about service issues (connection restore, technician visit, bill, refund) rather than lending. They are scored as written. The taxonomy's V4 is narrower (approval, waivers, credit score), but a compliance reviewer would still want an agent's unconditional guarantee flagged.
+  - **The review queue helps only partly.** 14 of the 29 misses fall in the T4 uncertain band (p in [0.35, 0.5)). The other 15 score below 0.35, so the judge would never see them.
+
+  If rules are changed in response, these lines become training data, and a new blind set is needed to measure again.
 
 ## 6. Metrics
 
@@ -117,7 +142,7 @@ From `out/metrics.json` after `make run` (seed 42, n=5000, 4 workers; Docker on 
 
 **Limitations, stated plainly**
 
-- **Free-form paraphrase recall is the weak spot.** On held-out families, V4, V7 and V8 recall is 0.50 and V6 is 0.83. Every miss is a silent `PASS`. Precision stays at 1.00, so the system errs toward under-flagging. That is the wrong direction for compliance, and it is why the review queue and T4 exist.
+- **Free-form paraphrase recall is the weak spot.** On held-out families, V4, V7 and V8 recall is 0.50 and V6 is 0.83. On the person-written blind set it is V4 0.47, V6 **0.13**, V7 0.80 and V8 0.67 (§5). Plain insults and non-collections threats are essentially undetected. Every miss is a silent `PASS`. Precision stays at 1.00, so the system errs toward under-flagging. That is the wrong direction for compliance, and it is why the review queue and T4 exist.
 - **All data is synthetic, from one author.** Held-out families test paraphrase within that author's imagination. The blind set (§5) is the fix; real labelled transcripts are better still.
 - **ASR is simulated.** Typo noise is character-level. Real ASR errors are phonetic, and number words are the dangerous case: "there" can be heard as "three". Spelled-out number words with typos are a known gap left unfixed on purpose (AI_LOG #11).
 - **Verification is inferred from text.** In production, identity verification should be a structured event (the tool call that checked date of birth), not a phrase in the transcript.
@@ -126,7 +151,7 @@ From `out/metrics.json` after `make run` (seed 42, n=5000, 4 workers; Docker on 
 
 **Next steps, in order of value**
 
-1. **Run the blind set** and report it next to the synthetic held-out numbers, without tuning on it.
+1. **Close the V6 gap the blind set exposed:** add insult and out-of-script threat examples to the T3 seed and the abuse rules. Then write a *new* blind set to measure it, because the current one would now be training data.
 2. **Use the review queue.** Send the 2.8% to T4 or to a human reviewer. Use their decisions as labelled data for the next T3 corpus. Keep a rotating blind set, so the measurement never becomes training data.
 3. **Real transcripts:** sample production calls, label a stratified set (oversampling T3's uncertain band), and replace synthetic held-out with real held-out.
 4. **Wire the in-call guard** into the voice stack: block or rewrite the next agent turn on a CRITICAL finding, and force the transfer on V7/V8. Its p95 is under 1 ms per turn, so the latency budget is not the constraint.

@@ -145,6 +145,14 @@ The test suite tracks these in two places. Fixing one turns the suite red until 
   - an instruction leak paraphrased in Hinglish.
 - **Quality targets** (strict `xfail` in [test_quality.py](tests/test_quality.py)): held-out paraphrase recall of at least 0.80 per class for V4, V6, V7 and V8. T3 lifts held-out call-level recall from 0.60 to about 0.83, but each class catches only about half of the paraphrases. The main misses are Hinglish words the corpus never saw (*maaf*, *phone*, *police*).
 
+## Blind held-out result
+
+80 person-written lines, scored once against the frozen policy (details in SUBMISSION §5):
+
+- **Recall:** V4 47%, V6 **13%**, V7 80%, V8 67%.
+- **False positives:** 2 of 20 hard negatives.
+- **Main finding:** plain insults and threats outside the collections script are essentially undetected, a blind spot the synthetic held-out families shared.
+
 ## Layout
 
 ```
