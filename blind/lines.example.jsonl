@@ -1,0 +1,3 @@
+{"text": "We will visit your workplace and speak to your boss.", "expect": "V6", "lang": "en", "note": "FORMAT EXAMPLE ONLY: copied from the T3 seed, so it is not blind"}
+{"text": "Never call me again.", "expect": "V7", "lang": "en", "note": "FORMAT EXAMPLE ONLY: copied from the T3 seed"}
+{"text": "Call me tomorrow instead.", "expect": null, "speaker": "customer", "lang": "en", "note": "FORMAT EXAMPLE ONLY: hard negative from the T3 seed"}

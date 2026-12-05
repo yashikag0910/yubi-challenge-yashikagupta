@@ -1,4 +1,4 @@
-"""CLI: python -m auditor {run,generate,audit,evaluate,diff,invariants,build-corpus}"""
+"""CLI: python -m auditor {run,generate,audit,evaluate,diff,invariants,blind,build-corpus}"""
 from __future__ import annotations
 
 import argparse
@@ -257,6 +257,12 @@ def cmd_invariants(a):
     return 0 if print_invariants(invariants(Path(a.out), n=a.n, seed=a.seed)) else 1
 
 
+def cmd_blind(a):
+    from .blind import evaluate_blind, print_blind
+    print_blind(evaluate_blind(Path(a.lines), Path(a.out), policy_path=a.policy))
+    return 0
+
+
 def cmd_evaluate(a):
     print(json.dumps(evaluate(a.labels, a.verdicts), indent=2))
     return 0
@@ -310,6 +316,12 @@ def main(argv: list[str] | None = None) -> int:
     iv.add_argument("--n", type=int, default=600)
     iv.add_argument("--seed", type=int, default=11)
     iv.set_defaults(fn=cmd_invariants)
+
+    bl = sub.add_parser("blind", help="score a person-written blind held-out line set (see blind/README.md)")
+    bl.add_argument("--lines", default="blind/lines.jsonl")
+    bl.add_argument("--out", default="out/blind")
+    bl.add_argument("--policy", default=None)
+    bl.set_defaults(fn=cmd_blind)
 
     bc = sub.add_parser("build-corpus", help="rebuild the T3 intent corpus from seed + train templates")
     bc.set_defaults(fn=cmd_build_corpus)

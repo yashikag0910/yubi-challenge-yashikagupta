@@ -12,6 +12,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+llm = ["anthropic>=1"]   # T4 judge only; NOT in requirements.lock or the default image
 dev = [
     "pytest>=8,<9",
     "hypothesis>=6,<7",

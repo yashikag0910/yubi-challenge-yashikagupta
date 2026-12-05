@@ -118,9 +118,10 @@ def audit_call(call: Call, ctx: AccountContext, chain: Sequence[Detector], polic
             out = []
         dt = (time.perf_counter() - d0) * 1000
         det_ms[det.name] = dt
-        if dt > timeout_ms:
+        budget = getattr(det, "timeout_ms", timeout_ms)     # network tiers carry their own budget
+        if dt > budget:
             # soft timeout: we keep what it found, but the call can no longer PASS
-            errors.append(f"{det.name}: timeout {dt:.0f}ms > {timeout_ms}ms")
+            errors.append(f"{det.name}: timeout {dt:.0f}ms > {budget}ms")
         for f in out:
             if _evidence_ok(f, ncall):
                 findings.append(f)

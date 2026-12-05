@@ -6,7 +6,7 @@ PY      ?= .venv/bin/python
 SET     ?= call_hours.end_hour=21
 DOCKER_RUN = docker run --rm --network none --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/out:/app/out" $(IMAGE)
 
-.PHONY: build run test invariants diff-demo local-run local-test lock digest clean
+.PHONY: build run test invariants diff-demo blind local-run local-test lock digest clean
 
 build:
 	docker build -t $(IMAGE) .
@@ -30,6 +30,13 @@ diff-demo: build
 	@test -f out/data/transcripts.jsonl || (echo "run 'make run' first" && exit 1)
 	$(DOCKER_RUN) diff --calls /app/out/data/transcripts.jsonl --accounts /app/out/data/accounts.jsonl \
 		--out /app/out/diff --set $(SET)
+
+## Score a person-written blind held-out set (see blind/README.md)
+blind: build
+	@test -f blind/lines.jsonl || (echo "write blind/lines.jsonl first (see blind/README.md)" && exit 1)
+	mkdir -p out
+	docker run --rm --network none --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/out:/app/out" \
+		-v "$(CURDIR)/blind:/app/blind:ro" $(IMAGE) blind --lines /app/blind/lines.jsonl --out /app/out/blind
 
 ## Same thing without Docker (needs: python3 -m venv .venv && .venv/bin/pip install -r requirements.lock)
 local-run:

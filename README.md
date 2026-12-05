@@ -9,7 +9,10 @@ make run     # docker build + generate 5k calls + audit + evaluate + report  -> 
 make test    # pytest inside the container (network disabled)
 make invariants                                   # live check of the 7 invariants, ✓/✗ per line (~20s)
 make diff-demo SET=call_hours.end_hour=21         # change one policy key, replay, list verdicts that move
+make blind                                        # score a person-written blind set (blind/README.md)
 ```
+
+To enable the LLM judge (never needed for the default run): `pip install anthropic`, then `ant auth login` or set `ANTHROPIC_API_KEY`, then set `detectors.llm_judge.enabled: true`.
 
 Outputs in `out/`:
 
@@ -32,12 +35,10 @@ Measured timings:
 
 Measured on an 11-core arm64 Mac with Docker Desktop 28.5:
 
-- **`make run`, cold** (pull the base image, pip install, then run): 127s.
-- **`make run`, warm** (image layers cached): about 78s. Calls average 58 turns. This includes the 1/2/4-worker benchmark and replaying 1,000 calls through the in-call guard.
-- **`make test`:** about 55s (the slow part is auditing a 1,500-call dataset in both modes).
+- **`make run`, cold** (fresh copy of the repo, `docker build --no-cache`, then run; base image layers already pulled): **128s** = 52s build + 76s run.
+- **`make run`, warm** (image layers cached): about 76s. Calls average 58 turns. This includes the 1/2/4-worker benchmark and replaying 1,000 calls through the in-call guard.
+- **`make test`:** about 60s (the slow part is auditing a 1,500-call dataset in both modes).
 - **`make invariants`:** about 20s.
-
-TODO: re-time on a clean clone just before submitting.
 
 ## Architecture
 
@@ -57,9 +58,10 @@ transcripts.jsonl + accounts.jsonl
    T3 classifier           TF-IDF + logistic regression intents: agent promise/threat (V4/V6),
                            customer opt-out/human (extra V7/V8 FSM triggers). Trained at startup
                            from the committed corpus; the corpus hash is part of the policy version
-   T4 LLM judge            off by default; constructor refuses to start without a key/client.
-                           Its would-be queue is `needs_review`: turns whose T3 probability is in
-                           [0.35, 0.5). Recorded on the verdict, never changes it
+   T4 LLM judge            off by default (claude-opus-5-5, `pip install anthropic`, key required).
+                           Sees only `needs_review` turns: T3 probability in [0.35, 0.5), with 4 turns
+                           of context. Can only ADD findings; any API error, refusal or malformed
+                           answer leaves the call UNVERIFIED
    │
  evidence guard   finding must point at an AGENT turn with a valid span, else dropped + UNVERIFIED
  aggregate        max() over Verdict{PASS < FLAG < UNVERIFIED < CRITICAL}
@@ -102,7 +104,7 @@ All rules live in [policy.yaml](policy.yaml). V1–V10 are defined in [schema.py
 - `call_hours.end_hour=21`: 21 calls go `FLAG → PASS`, all V10.
 - `detectors.classifier.enabled=false`: 42 calls go to `PASS` (V4 −9, V6 −15, V7 −9, V8 −9), and **none** move the other way. T3 only adds recall; it creates no false positives here.
 
-**LLM-judge cost.** T4 would only see `needs_review` turns, each with 4 turns of context. On the default run that is 2.8% of calls, and the queue contains 30 of the 31 violating calls the deterministic tiers miss. At the *assumed* prices in `policy.yaml` (`detectors.llm_judge.cost`: $3/$15 per M tokens), that is about **$16/day at 100k calls/day, vs about $650/day to send every transcript**. The band edge (0.35) was set before measuring this. Whether a judge would actually *get those 30 right* is untested, because T4 is not implemented.
+**LLM-judge cost.** T4 would only see `needs_review` turns, each with 4 turns of context. On the default run that is 2.8% of calls, and the queue contains 30 of the 31 violating calls the deterministic tiers miss. At the *assumed* prices in `policy.yaml` (`detectors.llm_judge.cost`: `claude-opus-5-5` list price of $4/$20 per M tokens, 400 output tokens per request), that is about **$34/day at 100k calls/day, vs about $1,260/day to send every transcript**. The band edge (0.35) was set before measuring this. Whether the judge would actually *get those 30 right* is untested: T4 is covered by fake-client tests but has not been run against the live API.
 
 ## Synthetic data
 
@@ -147,9 +149,10 @@ The test suite tracks these in two places. Fixing one turns the suite red until 
 
 ```
 src/auditor/   schema normalize policy pipeline store aggregate evaluate report __main__
-               guard (in-call mode)  demos (diff, invariants)
+               guard (in-call mode)  demos (diff, invariants)  blind (blind-set scoring)
   detectors/   base pii injection phrases metadata temporal grounding classifier llm_judge
   datagen/     templates generator adversarial corpus
 tests/         test_detectors test_invariants test_properties test_adversarial test_quality
-               test_classifier test_generator test_modes
+               test_classifier test_generator test_modes test_llm_judge test_blind
+blind/         README (protocol) and lines.example.jsonl (format only; the real set is written blind)
 ```

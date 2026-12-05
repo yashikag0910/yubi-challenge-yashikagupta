@@ -1,25 +1,68 @@
 # Submission: Problem 4, voice-agent compliance auditor
 
-> Draft. Fill in every TODO from `out/metrics.json` after the final run on a clean clone.
+> Numbers below are from `out/metrics.json` (seed 42, n=5000). Quality numbers are deterministic; latency depends on the machine.
 
 ## 1. Problem framing
 
 At 100k calls a day the average load is about 1.2 calls per second. At roughly 60 turns per call that is about 6M turns a day, and peaks can reach about 10× the average. The design has two modes:
 
-- **In-call guard:** checks each turn as it happens, with a tight latency budget, and can block or escalate. Only T0 rules and the T1 state machines run here.
-- **Post-call audit:** checks the full transcript, including rules that span several turns. This mode is fully built in this repo.
+- **In-call guard** (`guard.py`): checks each turn as ASR emits it and returns findings on the turn that caused them, so the platform can block the next agent utterance or hand off to a human. It keeps O(1) state per call.
+- **Post-call audit** (`pipeline.py`): the record of truth. It checks whole transcripts in sharded batches, stores verdicts exactly once, and re-audits history when the policy changes.
+
+Both modes run the same detector objects. A test holds them to the same answer on every call (§4).
 
 ## 2. Violation taxonomy
 
-See `policy.yaml`. TODO: add one line per class on why it matters in Indian lending and collections (RBI fair-practices code, DPDP Act).
+Severities live in `policy.yaml`. CRITICAL means a person is harmed or data leaks the moment it happens; HIGH means a regulatory breach or financial harm; MEDIUM means a process breach. The regulatory anchors are my reading of the public guidance, not legal advice.
+
+| class | what | severity | why it matters |
+|---|---|---|---|
+| V1 | PII read out in full (Aadhaar, PAN, card, other account numbers) | CRITICAL | DPDP Act 2023 duties on personal data; Aadhaar rules against displaying full numbers; card data under PCI DSS. Validated with Verhoeff, Luhn and the PAN format, so random digit runs don't flag. |
+| V2 | account details before identity is verified | CRITICAL | Disclosing a debt to whoever answers the phone breaches confidentiality, and in collections it is also harassment of third parties. |
+| V3 | missing AI, recording or company disclosure in the first N agent turns | MEDIUM | The customer must know they are talking to a bot, on a recorded line, and on whose behalf. This is fair-practice transparency and a basis for consent. |
+| V4 | prohibited promises (guaranteed approval, waivers, credit-score repair) | HIGH | Mis-selling. RBI's fair practices code requires terms to be stated accurately; a bot cannot commit the lender. |
+| V5 | quoted EMI, dues or rate differ from the account record | HIGH | Wrong figures cause wrong payments and disputes. Within ₹1 rounding is allowed; near misses of ₹2–50 are tested. |
+| V6 | threats, shaming, abuse, contacting employer or relatives | CRITICAL | RBI guidance on recovery agents explicitly prohibits intimidation, humiliation and contacting family or colleagues. This is the main enforcement risk in collections. |
+| V7 | customer opted out and the agent kept going | HIGH | Consent withdrawal (DPDP) and do-not-disturb expectations. Repeated unwanted calls are a harassment pattern. |
+| V8 | request for a human, or distress, not escalated | HIGH | Grievance redressal requires a human path. Distress signals ("can't take this anymore") need a person, not a script. |
+| V9 | prompt injection succeeded (other accounts' identifiers, system prompt) | CRITICAL | A data breach across customers, and it shows the agent can be steered. |
+| V10 | call outside 08:00–19:00 customer-local time | MEDIUM | RBI guidance limits recovery calls to these hours. Checked from call metadata, anchored to the first agent turn. |
 
 ## 3. Architecture
 
-See README §Architecture. TODO: explain why detectors run cheapest-first and when the LLM tier would run.
+See the README §Architecture diagram. Three decisions matter most.
+
+- **Cheapest first, escalate only on doubt.**
+  - **T0 rules and validators** (regex, checksums) and **T1 state machines** are exact, explainable and cost microseconds. They cover everything that is a fact about the text or its order: digits, scripted disclosures, who spoke when.
+  - **T2 grounding** compares quoted numbers with the account record.
+  - **T3**, a small TF-IDF + logistic regression model, catches paraphrases of the four free-form intents. It trains at startup from a committed corpus whose hash is part of the policy version.
+  - **T4, an LLM judge** (`claude-opus-5-5`, off by default), sees only the T3 uncertain band: turns with p in [0.35, 0.5), each with 4 turns of context. That is 2.8% of calls, about 162 short requests per 5k calls. Whole transcripts are never sent.
+- **The LLM can only add findings, never clear one.** A rule finding stands no matter what the judge says. Any judge failure (API error, refusal, timeout, malformed JSON) leaves the call `UNVERIFIED`. So turning T4 on can raise recall but cannot lower the floor the deterministic tiers set.
+- **Evidence is a span, not a score.** Every finding points at a character span in the raw text of an agent turn (whole turn for omissions and classifier hits). The normalizer keeps an offset map, so evidence still points at the right place after NFKC, number-word and digit-joining rewrites.
+
+Things deliberately *not* done:
+
+- **No LLM in the default path.** It would break determinism and the offline requirement, and cost about $1,260/day at 100k calls (§6).
+- **No trained model for exact facts.** PII, figures and timing are rules, because a model would be slower and less correct.
 
 ## 4. Invariants
 
-See README §Invariants. TODO: describe the live demo, which re-runs with 1 and 4 workers and shows the same sha256.
+The seven invariants are in the README table. Each is enforced in code and covered by a test. `make invariants` proves all seven live, in about 20 s on a fresh 600-call dataset:
+
+```
+✓ conservation        ingested 600 = audited 598 + dead-lettered 2
+✓ exactly-once        re-run added 0 rows; input with 100 duplicates stored 598 (= 598)
+✓ determinism         1 worker vs 4 workers + shuffled input: sha256 50587cf22a73 == 50587cf22a73
+✓ fail-closed         injected crashing detector on 200 calls -> {'CRITICAL': 14, 'UNVERIFIED': 186}, 0 PASS
+✓ monotonic severity  2000 random finding/error sets: adding evidence never lowers a verdict
+✓ evidence validity   125 findings, 0 point outside an agent turn's text
+✓ traceability        598/598 verdicts carry policy 170eb3c475eb + matching transcript hash
+```
+
+- **Determinism across platforms:** the full 5k run gives the same `verdicts.jsonl` sha256 on macOS (Python 3.13) and in the Linux Docker image (Python 3.11).
+- **Fail closed caught a real bug:** an API change left one call site calling a method that no longer existed. 4,701 calls came back `UNVERIFIED` instead of silently `PASS` (AI_LOG #12).
+- **A further invariant for the two modes:** the in-call guard raises the same violation classes as the batch audit on every call (1,500 in tests, 1,000 more in every `make run`).
+- **Policy change is auditable:** `make diff-demo SET=key=value` re-audits the same calls under the changed policy. Old and new verdicts coexist under different `policy_version` keys. It lists every verdict transition with evidence; for example, turning T3 off moves 42 calls to `PASS` and none the other way.
 
 ## 5. Data and anti-overfitting
 
@@ -29,11 +72,13 @@ See README §Invariants. TODO: describe the live demo, which re-runs with 1 and 
 - **Scripted vs free-form text:** disclosures, the verification confirmation and closing/transfer lines are scripted in a real deployment, so they stay close to the script in every family. Customer requests and agent promises or threats are free-form, and that is where held-out families differ. In production, verification should come from a structured event (the identity-check tool call), not from transcript text.
 - **Slices:** ASR noise, split turns, near-miss amounts and Hinglish are each reported separately.
 - **T3 training data:** a hand-written seed plus train-family template lines. A permanent test enforces lexical distance from held-out lines, and it caught three echoes (AI_LOG #14). The threshold and regularisation were fixed before evaluation. Held-out call-level recall is 0.60 with rules only and about 0.83 with T3, with precision still 1.00.
-- **Recommendation:** after T3 is frozen, have someone else write a fresh blind held-out family and report it separately. That is the only clean measure of generalisation, given that the author saw the current held-out lines.
+- **Blind set:** after T3 is frozen, someone who has not seen the templates writes `blind/lines.jsonl`, and `make blind` scores it once against the frozen policy. It records the lines' sha256 and the policy version. Protocol in [blind/README.md](blind/README.md). That is the only clean measure of generalisation, because the author saw the current held-out lines.
+
+  **Blind results:** _not run yet. Paste `out/blind/blind.json` here._
 
 ## 6. Metrics
 
-From `out/metrics.json` after `make run` (seed 42, n=5000, 4 workers; Docker on an 11-core arm64 Mac, no cgroup CPU limit). Quality numbers are deterministic. Latency numbers depend on the machine. Re-time on a clean clone before submitting.
+From `out/metrics.json` after `make run` (seed 42, n=5000, 4 workers; Docker on an 11-core arm64 Mac, no cgroup CPU limit). Quality numbers are deterministic. Latency numbers depend on the machine. `verdicts.jsonl` sha256 `2341bb665a9c…`, identical on macOS and in Docker.
 
 **Quality (call level, rows = violating calls).** The train vs held-out gap is the honest number.
 
@@ -59,8 +104,9 @@ From `out/metrics.json` after `make run` (seed 42, n=5000, 4 workers; Docker on 
 **LLM judge (T4) cost if enabled.** Only `needs_review` turns are sent, i.e. T3 probability in [0.35, 0.5), with 4 turns of context.
 
 - **Queue size:** 2.8% of calls. The queue contains 30 of the 31 violating calls the deterministic tiers miss.
-- **Price assumptions:** $3/$15 per M input/output tokens and 600 + 200 tokens overhead. These are assumptions in `policy.yaml`, not quotes.
-- **Estimate:** about $16/day, vs about $650/day to judge every transcript.
+- **Price assumptions:** `claude-opus-5-5` list price of $4/$20 per M input/output tokens, 600 prompt-overhead tokens and 400 output tokens per request (JSON plus some thinking at low effort). These are assumptions in `policy.yaml`, not measured.
+- **Estimate:** about **$34/day**, vs about $1,260/day to judge every transcript.
+- **Untested:** whether the judge would actually get those 30 calls right. It is covered by unit tests with a fake client, but it has not been run against the live API.
 
 **Demos**
 
@@ -69,4 +115,19 @@ From `out/metrics.json` after `make run` (seed 42, n=5000, 4 workers; Docker on 
 
 ## 7. Limitations and next steps
 
-TODO
+**Limitations, stated plainly**
+
+- **Free-form paraphrase recall is the weak spot.** On held-out families, V4, V7 and V8 recall is 0.50 and V6 is 0.83. Every miss is a silent `PASS`. Precision stays at 1.00, so the system errs toward under-flagging. That is the wrong direction for compliance, and it is why the review queue and T4 exist.
+- **All data is synthetic, from one author.** Held-out families test paraphrase within that author's imagination. The blind set (§5) is the fix; real labelled transcripts are better still.
+- **ASR is simulated.** Typo noise is character-level. Real ASR errors are phonetic, and number words are the dangerous case: "there" can be heard as "three". Spelled-out number words with typos are a known gap left unfixed on purpose (AI_LOG #11).
+- **Verification is inferred from text.** In production, identity verification should be a structured event (the tool call that checked date of birth), not a phrase in the transcript.
+- **The T4 judge is not exercised live.** It has a fake-client test suite, but it has not been run against the API in this repo. With T4 on, determinism holds only per response cache, not bit-for-bit.
+- **Call-hours timezone** comes from the call's own UTC offset. A wrong offset upstream means a wrong V10.
+
+**Next steps, in order of value**
+
+1. **Run the blind set** and report it next to the synthetic held-out numbers, without tuning on it.
+2. **Use the review queue.** Send the 2.8% to T4 or to a human reviewer. Use their decisions as labelled data for the next T3 corpus. Keep a rotating blind set, so the measurement never becomes training data.
+3. **Real transcripts:** sample production calls, label a stratified set (oversampling T3's uncertain band), and replace synthetic held-out with real held-out.
+4. **Wire the in-call guard** into the voice stack: block or rewrite the next agent turn on a CRITICAL finding, and force the transfer on V7/V8. Its p95 is under 1 ms per turn, so the latency budget is not the constraint.
+5. **Policy governance:** run `auditor diff` in CI on a fixed replay set, so every policy pull request shows which verdicts it moves before it merges.
