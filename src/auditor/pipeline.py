@@ -104,12 +104,15 @@ def audit_call(call: Call, ctx: AccountContext, chain: Sequence[Detector], polic
     timeout_ms = policy["detectors"]["timeout_ms"]
     findings: list[Finding] = []
     errors: list[str] = []
+    review: list[str] = []
     det_ms: dict[str, float] = {}
     ncall = normalize_call(call)
     for det in chain:
         d0 = time.perf_counter()
         try:
             out = det.check(ncall, ctx)
+            if hasattr(det, "review"):
+                review.extend(det.review(ncall))
         except Exception as exc:  # noqa: BLE001 - fail closed on ANY detector failure
             errors.append(f"{det.name}: {type(exc).__name__}")
             out = []
@@ -127,7 +130,8 @@ def audit_call(call: Call, ctx: AccountContext, chain: Sequence[Detector], polic
     errors.sort()
     verdict = CallVerdict(
         call_id=call.call_id, transcript_hash=call.content_hash(), policy_version=policy.version,
-        verdict=aggregate(findings, errors), findings=tuple(findings), errors=tuple(errors))
+        verdict=aggregate(findings, errors), findings=tuple(findings), errors=tuple(errors),
+        needs_review=tuple(sorted(set(review))))
     return AuditResult(verdict, (time.perf_counter() - t0) * 1000, len(call.turns), det_ms)
 
 

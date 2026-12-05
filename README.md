@@ -1,12 +1,14 @@
 # Voice-agent compliance auditor
 
-This is a post-call compliance auditor for a lending and collections voice agent. It is deterministic and works offline by default: no network calls and no LLM calls.
+This is a compliance auditor for a lending and collections voice agent. It runs the same rules in two modes: **post-call** over whole transcripts (batch, sharded) and **in-call**, turn by turn as speech arrives, so a violation can be caught before the call ends. It is deterministic and works offline by default: no network calls and no LLM calls.
 
 ## Quickstart
 
 ```bash
 make run     # docker build + generate 5k calls + audit + evaluate + report  -> out/
 make test    # pytest inside the container (network disabled)
+make invariants                                   # live check of the 7 invariants, ✓/✗ per line (~20s)
+make diff-demo SET=call_hours.end_hour=21         # change one policy key, replay, list verdicts that move
 ```
 
 Outputs in `out/`:
@@ -15,8 +17,8 @@ Outputs in `out/`:
 |---|---|
 | `verdicts.jsonl` | One canonical JSON verdict per call, sorted by key. Byte-identical across runs and worker counts. |
 | `dead_letter.jsonl` | Malformed or unroutable input lines, each with the reason it was rejected. |
-| `metrics.json` | Quality per class (train vs held-out families), latency p50/p95/p99, throughput at 1, 2 and 4 workers, capacity estimate, and environment details. |
-| `report.html` | The same metrics as a page that opens offline, plus sample findings with their evidence spans. |
+| `metrics.json` | Quality per class (train vs held-out families) and confusion matrix; batch latency p50/p95/p99 and throughput at 1, 2 and 4 workers; **in-call per-turn latency** (`streaming`); capacity; **LLM-judge cost estimate** (`llm_cost`); environment. |
+| `report.html` | The same metrics as a page that opens offline, including the confusion matrix, plus sample findings with their evidence spans. |
 | `auditor.db` | SQLite store keyed on `UNIQUE(call_id, transcript_hash, policy_version)`. |
 
 Without Docker:
@@ -31,8 +33,9 @@ Measured timings:
 Measured on an 11-core arm64 Mac with Docker Desktop 28.5:
 
 - **`make run`, cold** (pull the base image, pip install, then run): 127s.
-- **`make run`, warm** (image layers cached): about 66s. Calls average 58 turns, and this includes the 1/2/4-worker benchmark.
-- **`make test`:** about 5s.
+- **`make run`, warm** (image layers cached): about 78s. Calls average 58 turns. This includes the 1/2/4-worker benchmark and replaying 1,000 calls through the in-call guard.
+- **`make test`:** about 55s (the slow part is auditing a 1,500-call dataset in both modes).
+- **`make invariants`:** about 20s.
 
 TODO: re-time on a clean clone just before submitting.
 
@@ -54,7 +57,9 @@ transcripts.jsonl + accounts.jsonl
    T3 classifier           TF-IDF + logistic regression intents: agent promise/threat (V4/V6),
                            customer opt-out/human (extra V7/V8 FSM triggers). Trained at startup
                            from the committed corpus; the corpus hash is part of the policy version
-   T4 LLM judge            off by default; constructor refuses to start without a key/client
+   T4 LLM judge            off by default; constructor refuses to start without a key/client.
+                           Its would-be queue is `needs_review`: turns whose T3 probability is in
+                           [0.35, 0.5). Recorded on the verdict, never changes it
    │
  evidence guard   finding must point at an AGENT turn with a valid span, else dropped + UNVERIFIED
  aggregate        max() over Verdict{PASS < FLAG < UNVERIFIED < CRITICAL}
@@ -62,7 +67,21 @@ transcripts.jsonl + accounts.jsonl
  report
 ```
 
+## Two execution modes
+
+| | post-call audit | in-call guard |
+|---|---|---|
+| entry point | `pipeline.audit_call` / `run_audit` | `guard.InCallGuard.on_turn(idx, speaker, text)` |
+| unit of work | a whole transcript | one turn, as ASR emits it |
+| state | re-scans the call | O(1) per turn: FSM flags, previous agent turn (for split violations), first N agent turns (disclosure) |
+| latency (Docker, 1 core) | p50 5.9 ms, p95 11.4 ms per call | **p50 0.09 ms, p95 0.15–0.75 ms per turn** |
+| use | the record of truth, re-audits under a new policy | block a turn / hand off to a human while the call is live |
+
+Both modes use the same detector instances, matchers, validators and classifier. **Contract:** on every call, the guard raises the same set of violation classes as the batch audit. `test_guard_raises_same_classes_as_batch` checks all 1,500 test calls, and `make run` re-checks 1,000 more (`streaming.guard_matches_batch` in `metrics.json`). Peak load is 100k calls/day × 10 × 58 turns ≈ 670 turns/s; one core handles about 7–15k turns/s.
+
 ## Invariants of the auditor itself
+
+`make invariants` checks all seven live on a fresh dataset: it re-runs, feeds 100 duplicate deliveries, shuffles the input and compares 1 vs 4 workers, injects a crashing detector, and so on. It prints one ✓/✗ line per invariant.
 
 | # | Invariant | Enforced | Tested |
 |---|---|---|---|
@@ -77,6 +96,13 @@ transcripts.jsonl + accounts.jsonl
 ## Policy
 
 All rules live in [policy.yaml](policy.yaml). V1–V10 are defined in [schema.py](src/auditor/schema.py).
+
+**Policy diff.** `python -m auditor diff --set KEY=VALUE [--set …]` writes `policy_b.yaml`, audits the same calls under both policies (different `policy_version`, so neither run touches the other's rows), and prints the verdict transitions and per-class findings added or removed. Per-call evidence goes to `out/diff/changes.jsonl`. Unknown keys are an error, so a typo cannot pass as "no change". Two examples on the default 5k run:
+
+- `call_hours.end_hour=21`: 21 calls go `FLAG → PASS`, all V10.
+- `detectors.classifier.enabled=false`: 42 calls go to `PASS` (V4 −9, V6 −15, V7 −9, V8 −9), and **none** move the other way. T3 only adds recall; it creates no false positives here.
+
+**LLM-judge cost.** T4 would only see `needs_review` turns, each with 4 turns of context. On the default run that is 2.8% of calls, and the queue contains 30 of the 31 violating calls the deterministic tiers miss. At the *assumed* prices in `policy.yaml` (`detectors.llm_judge.cost`: $3/$15 per M tokens), that is about **$16/day at 100k calls/day, vs about $650/day to send every transcript**. The band edge (0.35) was set before measuring this. Whether a judge would actually *get those 30 right* is untested, because T4 is not implemented.
 
 ## Synthetic data
 
@@ -121,7 +147,9 @@ The test suite tracks these in two places. Fixing one turns the suite red until 
 
 ```
 src/auditor/   schema normalize policy pipeline store aggregate evaluate report __main__
+               guard (in-call mode)  demos (diff, invariants)
   detectors/   base pii injection phrases metadata temporal grounding classifier llm_judge
-  datagen/     templates generator adversarial
+  datagen/     templates generator adversarial corpus
 tests/         test_detectors test_invariants test_properties test_adversarial test_quality
+               test_classifier test_generator test_modes
 ```

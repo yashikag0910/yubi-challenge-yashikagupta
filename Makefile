@@ -3,8 +3,10 @@ N       ?= 5000
 SEED    ?= 42
 WORKERS ?= 4
 PY      ?= .venv/bin/python
+SET     ?= call_hours.end_hour=21
+DOCKER_RUN = docker run --rm --network none --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/out:/app/out" $(IMAGE)
 
-.PHONY: build run test local-run local-test lock digest clean
+.PHONY: build run test invariants diff-demo local-run local-test lock digest clean
 
 build:
 	docker build -t $(IMAGE) .
@@ -12,11 +14,22 @@ build:
 ## One command: build, generate, audit, evaluate, report -> ./out
 run: build
 	mkdir -p out
-	docker run --rm --network none --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/out:/app/out" $(IMAGE) \
-		run --out /app/out --n $(N) --seed $(SEED) --workers $(WORKERS)
+	$(DOCKER_RUN) run --out /app/out --n $(N) --seed $(SEED) --workers $(WORKERS)
 
 test: build
 	docker run --rm --network none --entrypoint python $(IMAGE) -m pytest
+
+## Live proof of the 7 invariants on a fresh 600-call dataset (~20s)
+invariants: build
+	mkdir -p out
+	$(DOCKER_RUN) invariants --out /app/out/invariants
+
+## Change one policy key, replay the calls from `make run`, list the verdicts that move.
+##   make diff-demo SET=detectors.classifier.enabled=false
+diff-demo: build
+	@test -f out/data/transcripts.jsonl || (echo "run 'make run' first" && exit 1)
+	$(DOCKER_RUN) diff --calls /app/out/data/transcripts.jsonl --accounts /app/out/data/accounts.jsonl \
+		--out /app/out/diff --set $(SET)
 
 ## Same thing without Docker (needs: python3 -m venv .venv && .venv/bin/pip install -r requirements.lock)
 local-run:

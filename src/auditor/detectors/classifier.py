@@ -124,6 +124,19 @@ class ClassifierDetector:
         self.policy = policy
         self.model = get_model(policy)
         self.threshold = policy["detectors"]["classifier"]["threshold"]
+        self.review_low = policy["detectors"]["classifier"]["review_band_low"]
+
+    def review(self, call: NormalizedCall) -> list[str]:
+        """Turns whose probability sits in [review_band_low, threshold): not a finding, but not
+        confidently clean either. This is the queue the T4 LLM judge (or a human) would see, and
+        what the LLM cost estimate is computed from."""
+        out = []
+        for intent, speaker in SPEAKER_OF.items():
+            turns = [t for t in call.turns if t.speaker.value == speaker]
+            for t, p in zip(turns, self.model.proba([t.norm for t in turns], intent), strict=True):
+                if self.review_low <= p < self.threshold:
+                    out.append(f"{intent}@{t.idx} p={p:.3f}")
+        return out
 
     def check(self, call: NormalizedCall, ctx: AccountContext) -> list[Finding]:
         turns = call.agent_turns()

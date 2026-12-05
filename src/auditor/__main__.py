@@ -1,4 +1,4 @@
-"""CLI: python -m auditor {generate,audit,evaluate,run}"""
+"""CLI: python -m auditor {run,generate,audit,evaluate,diff,invariants,build-corpus}"""
 from __future__ import annotations
 
 import argparse
@@ -51,7 +51,87 @@ def _latency(s: RunSummary) -> dict:
             det.setdefault(k, []).append(v)
     return {"per_call_ms": percentiles(per_call), "per_turn_ms": percentiles(per_turn),
             "per_detector_ms_p95": {k: percentiles(v)["p95"] for k, v in sorted(det.items())},
-            "note": "per_turn is amortized (call latency / turns); streaming per-turn timing is TODO"}
+            "note": "post-call batch mode; per_turn is amortized (call latency / turns). "
+                    "True per-turn latency is under `streaming`."}
+
+
+def _streaming(calls_path: Path, accounts_path: Path, policy_path: str | None, k: int = 1000) -> dict:
+    """Replay the first k calls turn by turn through the in-call guard (single core) and time
+    every on_turn(); also checks the guard raises the same violation classes as the batch audit."""
+    from .detectors import build_chain
+    from .guard import GuardFactory, stream_call
+    from .pipeline import audit_call, identifier_index, ingest, load_accounts
+    from .policy import load_policy
+    from .schema import AccountContext
+    policy = load_policy(policy_path)
+    accounts = load_accounts(accounts_path)
+    index = identifier_index(accounts)
+    with open(calls_path, encoding="utf-8") as fh:
+        calls, _, _ = ingest(fh, accounts)
+    calls = calls[:k]
+    gf, chain = GuardFactory(policy), build_chain(policy)
+    turn_ms: list[float] = []
+    agree = 0
+    t0 = time.perf_counter()
+    for c in calls:
+        ctx = AccountContext(accounts[c.account_id], index)
+        found, ms = stream_call(gf, c, ctx)
+        turn_ms += ms
+        agree += {f.violation for f in found} == {f.violation for f in audit_call(c, ctx, chain, policy).verdict.findings}
+    busy_s = sum(turn_ms) / 1000
+    turns_per_call = len(turn_ms) / max(1, len(calls))
+    peak_turns = CALLS_PER_DAY / 86_400 * PEAK_FACTOR * turns_per_call
+    tps = len(turn_ms) / busy_s if busy_s else 0.0
+    return {"calls": len(calls), "turns": len(turn_ms), "per_turn_ms": percentiles(turn_ms),
+            "turns_per_s_per_core": tps, "turns_per_call": turns_per_call,
+            "peak_turns_per_s": peak_turns, "cores_needed_at_peak": math.ceil(peak_turns / tps) if tps else None,
+            "guard_matches_batch": f"{agree}/{len(calls)}", "wall_s": time.perf_counter() - t0,
+            "note": "in-call guard, one core, timed per on_turn(). Budget context: a voice turn has "
+                    "~300 ms before the user notices; ASR/TTS are not included."}
+
+
+def _llm_cost(verdicts_path: Path, calls_path: Path, policy_path: str | None) -> dict:
+    """What T4 would cost if switched on. Driven by the T3 uncertain band (needs_review), compared
+    with the naive 'send every transcript to an LLM'. Prices are policy ASSUMPTIONS, not quotes."""
+    from .policy import load_policy
+    cfg = load_policy(policy_path)["detectors"]["llm_judge"]["cost"]
+    cpt = cfg["chars_per_token"]
+    chars: dict[str, list[int]] = {}
+    with open(calls_path, encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                c = json.loads(line)
+                chars[c["call_id"]] = [len(t["text"]) for t in c["turns"]]
+            except (json.JSONDecodeError, KeyError, TypeError):
+                continue
+    n = hints = calls_in_queue = 0
+    in_tok_review = in_tok_all = 0.0
+    with open(verdicts_path, encoding="utf-8") as fh:
+        for line in fh:
+            v = json.loads(line)
+            n += 1
+            lens = chars.get(v["call_id"], [])
+            in_tok_all += cfg["prompt_overhead_tokens"] + sum(lens) / cpt
+            if v.get("needs_review"):
+                calls_in_queue += 1
+                for h in v["needs_review"]:
+                    hints += 1
+                    i = int(h.split("@")[1].split()[0])
+                    ctx = lens[max(0, i - cfg["context_turns"]):i + 1]
+                    in_tok_review += cfg["prompt_overhead_tokens"] + sum(ctx) / cpt
+
+    def usd(tok_in: float, k_req: int) -> float:
+        return (tok_in * cfg["usd_per_mtok_input"] + k_req * cfg["output_tokens"] * cfg["usd_per_mtok_output"]) / 1e6
+
+    per_call_review = usd(in_tok_review, hints) / n if n else 0.0
+    per_call_all = usd(in_tok_all, n) / n if n else 0.0
+    return {"assumptions": cfg, "calls": n, "calls_in_review_queue": calls_in_queue,
+            "review_rate": calls_in_queue / n if n else 0.0, "review_requests": hints,
+            "usd_per_call_review_band": per_call_review, "usd_per_call_all_to_llm": per_call_all,
+            "usd_per_day_review_band": per_call_review * CALLS_PER_DAY,
+            "usd_per_day_all_to_llm": per_call_all * CALLS_PER_DAY,
+            "note": f"at {CALLS_PER_DAY:,} calls/day; only turns in the T3 uncertain band go to the judge, "
+                    "with a small context window, instead of whole transcripts."}
 
 
 def _bench(calls: Path, accounts: Path, worker_counts: list[int]) -> list[dict]:
@@ -115,6 +195,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     s2 = run_audit(calls, accounts, out, workers=a.workers, policy_path=a.policy)
     quality = evaluate(data / "labels.jsonl", out / "verdicts.jsonl")
     bench = [] if a.no_bench else _bench(calls, accounts, sorted({1, 2, min(4, os.cpu_count() or 1)}))
+    streaming = _streaming(calls, accounts, a.policy)
     metrics = {
         "env": _env(a.seed, a.n, a.workers),
         "generator": gen,
@@ -127,6 +208,8 @@ def cmd_run(a: argparse.Namespace) -> int:
         "latency": _latency(s),
         "bench": bench,
         "capacity": _capacity(bench),
+        "streaming": streaming,
+        "llm_cost": _llm_cost(out / "verdicts.jsonl", calls, a.policy),
     }
     metrics["total_wall_s"] = time.perf_counter() - t0
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2, sort_keys=True), encoding="utf-8")
@@ -137,6 +220,10 @@ def cmd_run(a: argparse.Namespace) -> int:
           f"| rerun added {s2.new_verdicts} rows")
     print(f"verdicts {quality['verdict_counts']} | call-level P={cl['precision']:.3f} R={cl['recall']:.3f}")
     print(f"verdicts.jsonl sha256 {metrics['verdicts_sha256']}")
+    st, lc = metrics["streaming"], metrics["llm_cost"]
+    print(f"in-call guard: per-turn p95 {st['per_turn_ms']['p95']:.2f}ms, {st['turns_per_s_per_core']:.0f} turns/s/core, "
+          f"agrees with batch on {st['guard_matches_batch']} | T4 queue {lc['review_rate']:.1%} of calls, "
+          f"~${lc['usd_per_day_review_band']:.0f}/day vs ${lc['usd_per_day_all_to_llm']:.0f}/day all-to-LLM")
     print(f"done in {metrics['total_wall_s']:.1f}s -> {out}/report.html, {out}/metrics.json")
     return 0 if s.conservation_ok() and s2.new_verdicts == 0 else 1
 
@@ -157,6 +244,17 @@ def cmd_build_corpus(a):
     from .datagen.corpus import build_corpus
     print(json.dumps({"rows": build_corpus()}))
     return 0
+
+
+def cmd_diff(a):
+    from .demos import diff, print_diff
+    print_diff(diff(Path(a.calls), Path(a.accounts), Path(a.out), a.set, policy=a.policy, workers=a.workers))
+    return 0
+
+
+def cmd_invariants(a):
+    from .demos import invariants, print_invariants
+    return 0 if print_invariants(invariants(Path(a.out), n=a.n, seed=a.seed)) else 1
 
 
 def cmd_evaluate(a):
@@ -196,6 +294,22 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--labels", required=True)
     e.add_argument("--verdicts", required=True)
     e.set_defaults(fn=cmd_evaluate)
+
+    df = sub.add_parser("diff", help="change policy keys, replay the same calls, list verdicts that move")
+    df.add_argument("--calls", default="out/data/transcripts.jsonl")
+    df.add_argument("--accounts", default="out/data/accounts.jsonl")
+    df.add_argument("--out", default="out/diff")
+    df.add_argument("--policy", default=None, help="policy A (default: policy.yaml)")
+    df.add_argument("--set", action="append", required=True, metavar="KEY=VALUE",
+                    help="dotted policy key, YAML value; repeatable. e.g. call_hours.end_hour=21")
+    df.add_argument("--workers", type=int, default=4)
+    df.set_defaults(fn=cmd_diff)
+
+    iv = sub.add_parser("invariants", help="check the 7 invariants live on a fresh dataset")
+    iv.add_argument("--out", default="out/invariants")
+    iv.add_argument("--n", type=int, default=600)
+    iv.add_argument("--seed", type=int, default=11)
+    iv.set_defaults(fn=cmd_invariants)
 
     bc = sub.add_parser("build-corpus", help="rebuild the T3 intent corpus from seed + train templates")
     bc.set_defaults(fn=cmd_build_corpus)

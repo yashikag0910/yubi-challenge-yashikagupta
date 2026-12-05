@@ -33,14 +33,39 @@ See README §Invariants. TODO: describe the live demo, which re-runs with 1 and 
 
 ## 6. Metrics
 
-TODO: paste from `out/metrics.json`:
+From `out/metrics.json` after `make run` (seed 42, n=5000, 4 workers; Docker on an 11-core arm64 Mac, no cgroup CPU limit). Quality numbers are deterministic. Latency numbers depend on the machine. Re-time on a clean clone before submitting.
 
-- Per-class P/R/F1, train vs held-out, with the gap shown explicitly.
-- Latency per call and per turn at p50/p95/p99. Throughput at 1, 2 and 4 workers.
-- Cores needed for 100k calls a day at 10× peak, and the cost if the LLM judge sees X% of calls.
-- Environment: CPU, cores, Docker limits, seed and n.
+**Quality (call level, rows = violating calls).** The train vs held-out gap is the honest number.
 
-Caveat: synthetic calls are about 10–14 turns, against about 60 in production. Either scale the measured latency by turn count or pad the calls with filler turns before quoting numbers.
+| split | calls | precision | recall | F1 |
+|---|---|---|---|---|
+| train families 0–5 | 3,751 | 1.000 | 0.998 | 0.999 |
+| held-out families 6–7 | 1,226 | 1.000 | **0.833** | 0.909 |
+
+- **Held-out per-class recall:** V1/V2/V3/V5/V9/V10 1.00; V6 0.83; **V4, V7 and V8 0.50**. These are paraphrases that neither rules nor T3 recognise. The confusion matrix in `report.html` shows every miss goes to `none`; no class is confused with another.
+- **Slices (recall):** ASR typos 0.97, split turns 0.89, near-miss amounts 1.00, Hinglish 0.93, English 0.97.
+- **Traps:** 0 false positives across 8 trap kinds, 726 calls.
+
+**Latency and throughput**
+
+- **Post-call batch:** per call p50/p95/p99 = 5.9 / 11.4 / 14.8 ms (calls average 58 turns). Throughput is 186 / 402 / 582 calls/s at 1 / 2 / 4 workers.
+- **In-call guard:** per turn p50/p95/p99 = 0.10 / 0.15 / 0.27 ms on one core, about 15k turns/s. This leaves essentially all of a ~300 ms conversational turn budget to ASR, the LLM and TTS.
+
+**Capacity at 100k calls/day, 10× peak**
+
+- **Peak load:** 11.6 calls/s, or about 670 turns/s.
+- **Cores needed:** one core covers either mode with more than 10× headroom, before any LLM tier.
+
+**LLM judge (T4) cost if enabled.** Only `needs_review` turns are sent, i.e. T3 probability in [0.35, 0.5), with 4 turns of context.
+
+- **Queue size:** 2.8% of calls. The queue contains 30 of the 31 violating calls the deterministic tiers miss.
+- **Price assumptions:** $3/$15 per M input/output tokens and 600 + 200 tokens overhead. These are assumptions in `policy.yaml`, not quotes.
+- **Estimate:** about $16/day, vs about $650/day to judge every transcript.
+
+**Demos**
+
+- **`make invariants`:** 7/7 checks pass.
+- **`make diff-demo`:** see README §Policy.
 
 ## 7. Limitations and next steps
 

@@ -153,6 +153,7 @@ class CallVerdict(BaseModel):
     verdict: Verdict
     findings: tuple[Finding, ...]
     errors: tuple[str, ...] = ()     # detector failures -> verdict >= UNVERIFIED
+    needs_review: tuple[str, ...] = ()   # T3 uncertain band: candidates for the T4 judge / a human; never changes `verdict`
 
     def to_json(self) -> str:
         d = self.model_dump(mode="json")

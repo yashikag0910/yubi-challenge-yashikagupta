@@ -22,9 +22,18 @@ detectors:
   classifier:        # T3: TF-IDF + logistic regression, trained at startup from detectors/intent_corpus.jsonl
     enabled: true
     threshold: 0.5   # chosen before evaluation, not tuned on held-out
+    review_band_low: 0.35   # p in [0.35, 0.5) -> needs_review (T4 / human queue); never changes the verdict
     c: 4.0
   llm_judge:
     enabled: false   # T4, never on by default; needs network + key
+    # ASSUMPTIONS for the cost estimate in metrics.json (not measured; edit to your contract price)
+    cost:
+      usd_per_mtok_input: 3.0
+      usd_per_mtok_output: 15.0
+      prompt_overhead_tokens: 600    # rubric + policy excerpt + output schema
+      output_tokens: 200             # JSON verdict + rationale
+      chars_per_token: 4
+      context_turns: 4               # turns sent around each flagged turn
 
 pii:
   card_min_len: 13
