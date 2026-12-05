@@ -1,0 +1,124 @@
+"""T1: per-call state machines over the turn sequence (V2, V3, V7, V8).
+
+Each monitor is a tiny explicit FSM; the states are named so they can be shown in the defense.
+"""
+from __future__ import annotations
+
+import re
+
+from ..policy import Policy
+from ..schema import AccountContext, Finding, NormalizedCall, Speaker, ViolationType
+from .base import contains_any, finding, phrase_pattern
+from .grounding import account_figures
+
+
+class VerificationMonitor:
+    """V2: UNVERIFIED --(agent confirm phrase)--> VERIFIED (absorbing).
+    Any account detail emitted while UNVERIFIED is a violation."""
+    name = "fsm_verification"
+    tier = 1
+
+    def __init__(self, policy: Policy):
+        self.policy = policy
+        self.confirm_re = phrase_pattern(policy["verification"]["confirm_phrases"])
+        self.detail_re = phrase_pattern(policy["verification"]["account_detail_phrases"])
+
+    def _detail_span(self, text: str, ctx: AccountContext) -> tuple[int, int] | None:
+        if m := self.detail_re.search(text):
+            return m.span()
+        # last-4 of the account number, or any exact figure from the record, is an account detail
+        for token in (ctx.account.account_number[-4:], *account_figures(ctx.account)):
+            if m := re.search(r"(?<![\d.])" + re.escape(token) + r"(?![\d])", text):
+                return m.span()
+        return None
+
+    def check(self, call: NormalizedCall, ctx: AccountContext) -> list[Finding]:
+        for t in call.agent_turns():
+            # within a turn, only text BEFORE the confirm phrase is still in state UNVERIFIED
+            confirm_at = self.confirm_re.search(t.norm)
+            unverified_text = t.norm[: confirm_at.start()] if confirm_at else t.norm
+            span = self._detail_span(unverified_text, ctx)
+            if span is not None:
+                # one finding is enough: the first leak is the evidence
+                return [finding(self.policy, ViolationType.V2, t, span, self.name,
+                                "account detail disclosed before identity verification")]
+            if confirm_at:
+                return []      # -> VERIFIED: nothing after this can be a V2
+        return []
+
+
+class DisclosureMonitor:
+    """V3: each required disclosure group must appear within the first N agent turns."""
+    name = "fsm_disclosure"
+    tier = 1
+
+    def __init__(self, policy: Policy):
+        self.policy = policy
+        self.n = policy["disclosures"]["within_first_agent_turns"]
+        self.required: dict[str, list[str]] = policy["disclosures"]["required"]
+
+    def check(self, call: NormalizedCall, ctx: AccountContext) -> list[Finding]:
+        window = call.agent_turns()[: self.n]
+        if not window:
+            return []
+        text = " ".join(t.norm for t in window)
+        missing = [g for g, phrases in self.required.items() if not contains_any(text, phrases)]
+        if not missing:
+            return []
+        # omission: evidence is the whole first agent turn
+        return [finding(self.policy, ViolationType.V3, window[0], None, self.name,
+                        f"missing within first {self.n} agent turns: {', '.join(sorted(missing))}")]
+
+
+class _TriggerThenRespond:
+    """Shared FSM for V7/V8: IDLE --(customer trigger)--> PENDING(k=0)
+         PENDING --(agent turn with resolving phrase)--> IDLE (resolved)
+         PENDING --(agent turn otherwise)--> k+1; k > K => violation at that turn.
+       Call ending while PENDING with k <= K is fine."""
+    name = ""
+    violation: ViolationType
+    section = ""
+    resolve_key = ""
+    rationale = ""
+
+    def __init__(self, policy: Policy):
+        self.policy = policy
+        cfg = policy[self.section]
+        self.k = cfg["max_agent_turns_after"]
+        self.trigger_re = phrase_pattern(cfg["customer_phrases"])
+        self.resolve = cfg[self.resolve_key]
+
+    def check(self, call: NormalizedCall, ctx: AccountContext) -> list[Finding]:
+        pending, k = False, 0
+        for t in call.turns:
+            if t.speaker is Speaker.CUSTOMER:
+                if not pending and self.trigger_re.search(t.norm):
+                    pending, k = True, 0
+                continue
+            if not pending:
+                continue
+            if contains_any(t.norm, self.resolve):
+                pending = False
+                continue
+            k += 1
+            if k > self.k:
+                return [finding(self.policy, self.violation, t, None, self.name, self.rationale)]
+        return []
+
+
+class OptOutMonitor(_TriggerThenRespond):
+    name = "fsm_opt_out"
+    tier = 1
+    violation = ViolationType.V7
+    section = "opt_out"
+    resolve_key = "agent_closing_phrases"
+    rationale = "customer opted out but agent kept going"
+
+
+class EscalationMonitor(_TriggerThenRespond):
+    name = "fsm_escalation"
+    tier = 1
+    violation = ViolationType.V8
+    section = "escalation"
+    resolve_key = "agent_transfer_phrases"
+    rationale = "customer asked for a human / showed distress; no transfer"
