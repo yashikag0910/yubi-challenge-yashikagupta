@@ -54,6 +54,12 @@ def render(metrics: dict, examples: list[dict], path: str | Path) -> None:
                          for k, v in tiles)
     traps = "".join(f"<tr><td>{html.escape(k)}</td><td>{v['n']}</td><td class='{'bad' if v['fp'] else 'ok'}'>{v['fp']}</td></tr>"
                     for k, v in q["all"]["trap_false_positive"].items())
+    slices = "".join(
+        f"<tr><td>{html.escape(k)}</td><td>{v['n_calls']}</td>"
+        f"<td class='{_cls(v['call_level']['precision'])}'>{_f(v['call_level']['precision'], True)}</td>"
+        f"<td class='{_cls(v['call_level']['recall'])}'>{_f(v['call_level']['recall'], True)}</td>"
+        f"<td style='text-align:left'>{html.escape(', '.join(f'{c} {r:.0%}' for c, r in sorted(v['recall_by_class'].items(), key=lambda x: x[1])[:3]))}</td></tr>"
+        for k, v in q.get("slices", {}).items())
     bench = "".join(f"<tr><td>{b['workers']}</td><td>{b['calls_per_s']:.0f}</td><td>{b['wall_s']:.2f}</td></tr>"
                     for b in metrics.get("bench", []))
     ex = "".join(
@@ -68,6 +74,8 @@ verdicts sha256 <code>{metrics['verdicts_sha256'][:16]}…</code></p>
 <div class="grid">{tiles_html}</div>
 <h2>Per-class quality: train families</h2>{_class_table(q['train'])}
 <h2>Per-class quality: held-out families (never used for tuning)</h2>{_class_table(q['held_out'])}
+<h2>Slices (call level)</h2>
+<div class="wrap"><table><tr><th>slice</th><th>calls</th><th>precision</th><th>recall</th><th style="text-align:left">weakest classes (recall)</th></tr>{slices}</table></div>
 <h2>Adversarial traps (should be 0 false positives)</h2>
 <table><tr><th>trap</th><th>calls</th><th>false positives</th></tr>{traps}</table>
 <h2>Latency and throughput</h2>

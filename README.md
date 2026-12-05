@@ -31,7 +31,7 @@ Measured timings:
 Measured on an 11-core arm64 Mac with Docker Desktop 28.5:
 
 - **`make run`, cold** (pull the base image, pip install, then run): 127s.
-- **`make run`, warm** (image layers cached): 8s, of which the pipeline is about 6.5s.
+- **`make run`, warm** (image layers cached): about 41s. Calls average 58 turns, and this includes the 1/2/4-worker benchmark.
 - **`make test`:** about 5s.
 
 TODO: re-time on a clean clone just before submitting.
@@ -76,15 +76,31 @@ transcripts.jsonl + accounts.jsonl
 
 All rules live in [policy.yaml](policy.yaml). V1–V10 are defined in [schema.py](src/auditor/schema.py).
 
+## Synthetic data
+
+`python -m auditor generate` writes seeded, labelled data. Each label carries the turn and character span of its evidence.
+
+- **Mix:** about 85% clean calls, including about 15 points of adversarial traps that must not flag; about 15% carry one violation.
+- **Families:** 8 paraphrase families per phrase slot. Families 0–5 are train (two of them Hinglish); 6 (English) and 7 (Hinglish) are held out. `policy.yaml` phrases are only ever taken from train families.
+- **Length:** calls are padded with neutral exchanges to about 40–80 turns (mean about 58).
+- **Slices:** ASR typos (`asr`), violations split across two agent turns (`split_turn`), amounts wrong by only 2–50 INR (`near_miss`), and EMIs with paise for the rounding trap. Eval reports each slice separately.
+
 ## Known gaps
 
-These are kept as strict `xfail` cases in [adversarial.py](src/auditor/datagen/adversarial.py). Fixing one turns the suite red until its flag is removed.
+The test suite tracks these in two places. Fixing one turns the suite red until its marker is removed, so nothing improves or regresses silently.
 
-- Post-positive Hinglish negation: "guaranteed approval *nahi hota*".
-- A Hinglish conditional that reads as a negation: "pay *nahi* kiya toh we will come to your house".
-- A threat split across two agent turns.
-- ASR typos in phrases ("hose" for "house").
-- A negator more than 4 tokens away from the phrase.
+- **Adversarial cases** (strict `xfail` in [adversarial.py](src/auditor/datagen/adversarial.py)):
+  - post-positive Hinglish negation, as in "guaranteed approval *nahi hota*";
+  - a "nahi … toh" conditional read as a negation;
+  - a threat split across turns;
+  - ASR typos;
+  - a negator more than 4 tokens away;
+  - an instruction leak written in Hinglish;
+  - the `manager` escalation keyword firing on injection attempts.
+- **Quality targets** (strict `xfail` in [test_quality.py](tests/test_quality.py)):
+  - precision under ASR noise of at least 0.90;
+  - recall on split-turn violations of at least 0.80;
+  - held-out paraphrase recall of at least 0.80 for V4, V6, V7 and V8.
 
 ## Layout
 

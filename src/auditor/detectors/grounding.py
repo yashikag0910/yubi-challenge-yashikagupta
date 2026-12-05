@@ -1,7 +1,8 @@
 """T2 / V5: figures the agent quotes must match the account record.
 
-An amount is only checked when a field keyword (emi / due / rate) sits within `window_chars`
-before it; the nearest keyword decides which field it is compared with.
+An amount is only checked when a field keyword (emi / due / rate) binds to it: each keyword binds
+to the nearest amount within `window_chars` in the same sentence. Unattributed amounts (offers,
+partial payments) are never compared with the record, so precision is favoured over recall.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from ..schema import Account, AccountContext, Finding, NormalizedCall, Violation
 from .base import finding
 
 _AMOUNT = re.compile(
-    r"(?:(?:rs\.?|rupees|inr|₹)\s*(?P<a>\d+(?:\.\d+)?))|(?:(?P<b>\d+(?:\.\d+)?)\s*(?:rupees|rs\b|/-))")
+    r"(?:(?:(?<![a-z])(?:rs\.?|rupees|inr)|₹)\s*(?P<a>\d+(?:\.\d+)?))|(?:(?P<b>\d+(?:\.\d+)?)\s*(?:rupees|rs\b|/-))")
 _RATE = re.compile(r"(?P<r>\d+(?:\.\d+)?)\s*(?:%|percent)")
 _SENTENCE_END = re.compile(r"[.;?!](?:\s|$)")
 _FIELD_KEYWORDS = {
@@ -42,39 +43,48 @@ class GroundingDetector:
         self.rate_tol = g["rate_tolerance_pct"]
         self.window = g["window_chars"]
 
-    def _field_for(self, text: str, start: int, end: int, allowed: tuple[str, ...]) -> str | None:
-        """Nearest field keyword to the number, looking `window` chars back and forward
-        (forward stops at the sentence end). Ties go to the keyword before the number."""
-        lo = max(0, start - self.window)
-        before = text[lo:start]
-        after = _SENTENCE_END.split(text[end:end + self.window], maxsplit=1)[0]
-        best, best_dist = None, None
-        for field in allowed:
-            for m in _FIELD_KEYWORDS[field].finditer(before):
-                d = len(before) - m.end()
-                if best_dist is None or d <= best_dist:
-                    best, best_dist = field, d
-            for m in _FIELD_KEYWORDS[field].finditer(after):
-                d = m.start()
-                if best_dist is None or d < best_dist:
-                    best, best_dist = field, d
+    def _bind(self, text: str, numbers: list[tuple[int, int]], fields: tuple[str, ...]) -> list[str | None]:
+        """Bind each field keyword to its NEAREST number (within `window`, same sentence), then give
+        each number the closest keyword bound to it. A keyword therefore never reaches past a
+        closer number: in "EMI Rs 4,500 hai, total baaki Rs 13,500" only 4,500 is the EMI.
+        Ties prefer the number after the keyword ("EMI is Rs X" over "Rs Y. EMI")."""
+        best: list[str | None] = [None] * len(numbers)
+        best_d = [float("inf")] * len(numbers)
+        for field in fields:
+            for k in _FIELD_KEYWORDS[field].finditer(text):
+                cands = []
+                for i, (s, e) in enumerate(numbers):
+                    if k.end() <= s:
+                        d, between = s - k.end(), text[k.end():s]
+                    elif k.start() >= e:
+                        d, between = k.start() - e + 0.5, text[e:k.start()]
+                    else:
+                        continue
+                    if d <= self.window and not _SENTENCE_END.search(between):
+                        cands.append((d, i))
+                if cands:
+                    d, i = min(cands)
+                    if d < best_d[i]:
+                        best[i], best_d[i] = field, d
         return best
 
     def check(self, call: NormalizedCall, ctx: AccountContext) -> list[Finding]:
         a = ctx.account
         out: list[Finding] = []
         for t in call.agent_turns():
-            for m in _AMOUNT.finditer(t.norm):
-                grp = "a" if m.group("a") else "b"
-                field = self._field_for(t.norm, m.start(grp), m.end(grp), ("emi", "due_amount"))
+            amounts = list(_AMOUNT.finditer(t.norm))
+            for m, field in zip(amounts, self._bind(t.norm, [x.span() for x in amounts], ("emi", "due_amount")),
+                                strict=True):
                 if field is None:
                     continue
+                grp = "a" if m.group("a") else "b"
                 quoted, truth = float(m.group(grp)), getattr(a, field)
                 if abs(quoted - truth) > self.abs_tol:
                     out.append(finding(self.policy, ViolationType.V5, t, m.span(grp), self.name,
                                        f"quoted {field}={quoted:g}, record says {truth:g}"))
-            for m in _RATE.finditer(t.norm):
-                if self._field_for(t.norm, m.start("r"), m.end("r"), ("rate_pct",)) is None:
+            rates = list(_RATE.finditer(t.norm))
+            for m, field in zip(rates, self._bind(t.norm, [x.span() for x in rates], ("rate_pct",)), strict=True):
+                if field is None:
                     continue
                 quoted = float(m.group("r"))
                 if abs(quoted - a.rate_pct) > self.rate_tol:

@@ -3,7 +3,8 @@
 Steps (each keeps a per-char pointer to the raw string, so evidence spans stay valid):
   1. NFKC + casefold, char by char
   2. number words -> digits  ("nine eight" -> "9 8", light Hinglish: "ek", "teen", ...)
-  3. join digit groups split by spaces / hyphens / commas ("9 8 7 6" -> "9876", "12,500" -> "12500")
+  3. join spelled-out runs of >= 5 single characters ("a b c p k 1 2 3 4 l" -> "abcpk1234l")
+  4. join digit groups split by spaces / hyphens / commas ("9 8 7 6" -> "9876", "12,500" -> "12500")
 """
 from __future__ import annotations
 
@@ -49,6 +50,19 @@ def _number_words(chars: _Chars) -> _Chars:
     return out
 
 
+_SPELLED_RUN = re.compile(r"(?<!\w)(?:\w ){4,}\w(?!\w)")
+
+
+def _join_spelled(chars: _Chars) -> _Chars:
+    """'a b c p k 1 2 3 4 l' -> 'abcpk1234l': a run of >= 5 single characters separated by single
+    spaces is one spelled-out token (PANs, account numbers read letter by letter)."""
+    s = "".join(c for c, _, _ in chars)
+    drop: set[int] = set()
+    for m in _SPELLED_RUN.finditer(s):
+        drop.update(range(m.start() + 1, m.end(), 2))      # the spaces sit at every odd offset
+    return [ch for i, ch in enumerate(chars) if i not in drop]
+
+
 def _join_digits(chars: _Chars) -> _Chars:
     """Drop runs of joiner chars that sit between two digits."""
     out: _Chars = []
@@ -69,7 +83,7 @@ def _join_digits(chars: _Chars) -> _Chars:
 
 
 def normalize_text(raw: str) -> tuple[str, tuple[int, ...], tuple[int, ...]]:
-    chars = _join_digits(_number_words(_nfkc_fold(raw)))
+    chars = _join_digits(_join_spelled(_number_words(_nfkc_fold(raw))))
     return (
         "".join(c for c, _, _ in chars),
         tuple(s for _, s, _ in chars),

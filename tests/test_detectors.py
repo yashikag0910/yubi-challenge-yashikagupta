@@ -40,6 +40,11 @@ def test_normalizer_spelled_and_spaced_digits():
     assert normalize_text("ek teen paanch")[0] == "135"
 
 
+def test_normalizer_spelled_letters():
+    assert normalize_text("Aapka PAN A B C P K 1 2 3 4 L hai")[0] == "aapka pan abcpk1234l hai"
+    assert normalize_text("i am a b")[0] == "i am a b"          # short runs are left alone
+
+
 def test_normalizer_offsets_point_into_raw():
     raw = "Card: Four One 1 1"
     norm, starts, ends = normalize_text(raw)
@@ -125,6 +130,26 @@ def test_v5_rounding_within_tolerance(run_det):
 def test_v5_keyword_after_number(run_det):
     turns = compliant(("agent", "The EMI is 4500 rupees, and 13500 rupees is overdue."))
     assert run_det(GroundingDetector, turns) == []
+
+
+def test_v5_keyword_binds_to_nearest_amount(run_det):
+    # "emi" must not reach past 4,500 to the 13,500 that "baaki" (unknown keyword) refers to
+    assert run_det(GroundingDetector, compliant(("agent", "EMI Rs 4,500 hai, total baaki Rs 13,500 hai."))) == []
+    assert run_det(GroundingDetector, compliant(
+        ("agent", "You owe Rs 13,500 in total, which includes this month's EMI of Rs 4,500."))) == []
+
+
+def test_v5_keyword_after_amount(run_det):
+    fs = run_det(GroundingDetector, compliant(("agent", "So that's Rs 4,800 every month for your EMI.")))
+    assert [f.violation for f in fs] == [V.V5]
+
+
+def test_v5_unattributed_amount_ignored(run_det):
+    assert run_det(GroundingDetector, compliant(("agent", "You can pay Rs 2,000 now as a part payment."))) == []
+
+
+def test_v5_rs_inside_word_is_not_currency(run_det):
+    assert run_det(GroundingDetector, compliant(("agent", "Your EMI link works for 48 hours 12 minutes."))) == []
 
 
 def test_v5_wrong_rate(run_det):

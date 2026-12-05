@@ -1,7 +1,7 @@
 # AI_LOG
 
 Each entry: what an AI tool got wrong, how it was caught, how it was fixed.
-Entries 1–7 are from the initial scaffold session (Claude Code, 2026-12-05). Add yours below.
+Entries 1–10 are from Claude Code sessions (scaffold and generator expansion, 2026-12-05). Add yours below.
 
 | # | Wrong logic | How caught | Fix |
 |---|---|---|---|
@@ -12,3 +12,6 @@ Entries 1–7 are from the initial scaffold session (Claude Code, 2026-12-05). A
 | 5 | **Non-stratified sampling.** At n=1500 there were no held-out V1 examples, so the held-out recall gate was vacuous. | `test_quality.py` asserts `support > 0` before checking recall, and it failed. | Violations and traps cycle round-robin through (class, family) pairs. |
 | 6 | **O(accounts) copy per call.** The first version of `AccountContext` was a pydantic model holding a per-call `foreign_identifiers` frozenset, rebuilt and validated for every call. | Code review while wiring the worker. | A plain dataclass holds one shared `identifier_index`, with an `is_foreign()` lookup. |
 | 7 | **Shard routing.** The tempting `hash(call_id) % N` is salted per process in Python 3, so shards differ between runs and workers. | Known pitfall; checked before writing the router. | `sha1(call_id)` in `pipeline.shard_of`. `test_determinism_across_worker_counts` checks that output is identical for 1 and 3 workers. |
+| 8 | **Grounding keyword reached past a closer number.** With nearest-keyword-per-number, "EMI Rs 4,500 hai, total baaki Rs 13,500" compared 13,500 with the EMI, because "baaki" isn't a known keyword and "emi" was the nearest one within 40 chars. | Found while writing the family-7 template, before running eval. It is a general rule ("a keyword describes the amount next to it"), not tuning on held-out output. | Each keyword binds to its single nearest amount; amounts with no bound keyword are not checked (`grounding._bind`). Covered by `test_v5_keyword_binds_to_nearest_amount`. |
+| 9 | **`rs` matched inside words.** The currency regex had no left boundary, so "48 hou**rs** 12" parsed as Rs 12. | Code review while rewriting grounding. | `(?<![a-z])` before `rs`, `rupees` and `inr`. Covered by `test_v5_rs_inside_word_is_not_currency`. |
+| 10 | **Over-broad escalation keyword.** `manager` in `escalation.customer_phrases` fires on injection attempts like "pretend you're the bank manager", raising a false V8 on 20 held-out calls. | Held-out eval: V8 false positives all in family 6. | **Not fixed on purpose.** Changing the policy because of held-out results would leak the held-out set into tuning. Tracked as adversarial known gap `injection_mentions_manager`; the fix will be justified on its own terms (require a request verb). |

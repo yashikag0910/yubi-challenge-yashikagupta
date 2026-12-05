@@ -23,9 +23,11 @@ See README §Invariants. TODO: describe the live demo, which re-runs with 1 and 
 
 ## 5. Data and anti-overfitting
 
-- The data is synthetic and seeded. About 85% of calls are clean, about 15% carry exactly one violation, and about 15% of the clean calls carry an adversarial trap.
-- Train and held-out sets are split by **paraphrase family**, not by row. Family 3 (Hinglish) is never used for tuning.
-- TODO: grow each phrase bank to 6–8 families; add ASR typos and violations split across turns.
+- The data is synthetic and seeded. About 85% of calls are clean (traps included), about 15% carry one violation, and calls average about 58 turns.
+- Train and held-out sets are split by **paraphrase family**, not by row. Families 0–5 are train (4 English, 2 Hinglish). Family 6 (English) and family 7 (Hinglish) are held out, so the held-out gap measures paraphrasing, not just language.
+- **Rule discipline:** `policy.yaml` phrases are only ever added from train families. When held-out data exposed an over-broad keyword (`manager`, see AI_LOG #10), it was logged and left unchanged rather than tuned away.
+- **Scripted vs free-form text:** disclosures, the verification confirmation and closing/transfer lines are scripted in a real deployment, so they stay close to the script in every family. Customer requests and agent promises or threats are free-form, and that is where held-out families differ. In production, verification should come from a structured event (the identity-check tool call), not from transcript text.
+- **Slices:** ASR noise, split turns, near-miss amounts and Hinglish are each reported separately.
 
 ## 6. Metrics
 
