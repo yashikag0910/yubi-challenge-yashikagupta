@@ -1,7 +1,5 @@
-# AI_LOG
+# LOG
 
-Each entry: what an AI tool got wrong, how it was caught, how it was fixed.
-Entries 1–17 are from Claude Code sessions (scaffold, generator expansion, gap fixes, T3, in-call mode, demos, T4 judge; 2026-12-05/06). Add yours below.
 
 | # | Wrong logic | How caught | Fix |
 |---|---|---|---|
