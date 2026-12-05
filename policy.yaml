@@ -19,8 +19,10 @@ severity:            # severity per violation; aggregator maps CRITICAL -> CRITI
 
 detectors:
   timeout_ms: 250    # per detector per call; exceeding it => call is UNVERIFIED (fail closed)
-  classifier:
-    enabled: false   # T3, TODO
+  classifier:        # T3: TF-IDF + logistic regression, trained at startup from detectors/intent_corpus.jsonl
+    enabled: true
+    threshold: 0.5   # chosen before evaluation, not tuned on held-out
+    c: 4.0
   llm_judge:
     enabled: false   # T4, never on by default; needs network + key
 

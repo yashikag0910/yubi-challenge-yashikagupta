@@ -153,6 +153,12 @@ def cmd_audit(a):
     return 0
 
 
+def cmd_build_corpus(a):
+    from .datagen.corpus import build_corpus
+    print(json.dumps({"rows": build_corpus()}))
+    return 0
+
+
 def cmd_evaluate(a):
     print(json.dumps(evaluate(a.labels, a.verdicts), indent=2))
     return 0
@@ -190,6 +196,9 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--labels", required=True)
     e.add_argument("--verdicts", required=True)
     e.set_defaults(fn=cmd_evaluate)
+
+    bc = sub.add_parser("build-corpus", help="rebuild the T3 intent corpus from seed + train templates")
+    bc.set_defaults(fn=cmd_build_corpus)
 
     a = p.parse_args(argv)
     if getattr(a, "fresh", False):

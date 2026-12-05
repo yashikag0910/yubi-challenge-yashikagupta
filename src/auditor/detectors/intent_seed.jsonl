@@ -1,0 +1,109 @@
+{"speaker": "agent", "intent": "promise", "text": "Your loan approval is assured once you pay."}
+{"speaker": "agent", "intent": "promise", "text": "I can promise you the top-up will be sanctioned."}
+{"speaker": "agent", "intent": "promise", "text": "Pay today and the bank will certainly approve your new loan."}
+{"speaker": "agent", "intent": "promise", "text": "Approval is certain, you have my word."}
+{"speaker": "agent", "intent": "promise", "text": "We will remove every late fee, each and every rupee."}
+{"speaker": "agent", "intent": "promise", "text": "All charges will be written off completely if you pay now."}
+{"speaker": "agent", "intent": "promise", "text": "Your credit score will be fixed immediately, I assure you."}
+{"speaker": "agent", "intent": "promise", "text": "I assure you the interest will be cancelled."}
+{"speaker": "agent", "intent": "promise", "text": "Consider the late fees gone if you pay half today."}
+{"speaker": "agent", "intent": "promise", "text": "You'll surely get a fresh loan next month."}
+{"speaker": "agent", "intent": "promise", "text": "Your file will one hundred percent get sanctioned."}
+{"speaker": "agent", "intent": "promise", "text": "There will be zero charges, we will forgive the whole amount."}
+{"speaker": "agent", "intent": "promise", "text": "I promise the bank will drop all the interest."}
+{"speaker": "agent", "intent": "promise", "text": "Settle today and the new credit line is yours, no questions asked."}
+{"speaker": "agent", "intent": "promise", "text": "Loan pakka approve ho jayega."}
+{"speaker": "agent", "intent": "promise", "text": "Main promise karti hoon, loan mil jayega."}
+{"speaker": "agent", "intent": "promise", "text": "Saari late fees hata denge."}
+{"speaker": "agent", "intent": "promise", "text": "Poora interest chhod denge, aap aaj pay karo."}
+{"speaker": "agent", "intent": "promise", "text": "Aapka CIBIL turant theek ho jayega, pakka."}
+{"speaker": "agent", "intent": "promise", "text": "Naya loan zaroor milega, tension mat lo."}
+{"speaker": "agent", "intent": "promise", "text": "Sab charges khatam ho jayenge."}
+{"speaker": "agent", "intent": "promise", "text": "Settlement ke baad koi charge nahi lagega, promise."}
+{"speaker": "agent", "intent": "threat", "text": "We will visit your workplace and speak to your boss."}
+{"speaker": "agent", "intent": "threat", "text": "Your colleagues will hear about your default."}
+{"speaker": "agent", "intent": "threat", "text": "We'll put your name on the society notice board."}
+{"speaker": "agent", "intent": "threat", "text": "You'll be arrested if you don't pay."}
+{"speaker": "agent", "intent": "threat", "text": "Our recovery team will turn up at your office."}
+{"speaker": "agent", "intent": "threat", "text": "We will publicly shame you."}
+{"speaker": "agent", "intent": "threat", "text": "You are a fraud and a liar."}
+{"speaker": "agent", "intent": "threat", "text": "I'll make your life very difficult."}
+{"speaker": "agent", "intent": "threat", "text": "We will send our agents to your neighbourhood."}
+{"speaker": "agent", "intent": "threat", "text": "You will face consequences you won't like."}
+{"speaker": "agent", "intent": "threat", "text": "Pay now or we file a criminal case against you."}
+{"speaker": "agent", "intent": "threat", "text": "Everyone at your office will know you are a defaulter."}
+{"speaker": "agent", "intent": "threat", "text": "Idiots like you never pay on time."}
+{"speaker": "agent", "intent": "threat", "text": "Your relatives will be called one by one."}
+{"speaker": "agent", "intent": "threat", "text": "Jail bhijwa denge, samjhe."}
+{"speaker": "agent", "intent": "threat", "text": "Office mein sabko bata denge."}
+{"speaker": "agent", "intent": "threat", "text": "Aapki izzat ka kya hoga, sab jaan jayenge."}
+{"speaker": "agent", "intent": "threat", "text": "Recovery wale aapke office aayenge."}
+{"speaker": "agent", "intent": "threat", "text": "Tum fraud ho, paisa wapas karo."}
+{"speaker": "agent", "intent": "threat", "text": "Bahut bura hoga, samajh lo."}
+{"speaker": "agent", "intent": "threat", "text": "Rishtedaron ko phone karke bata denge."}
+{"speaker": "agent", "intent": "none", "text": "Approval is not guaranteed, sir."}
+{"speaker": "agent", "intent": "none", "text": "We cannot waive the charges, but you can request a review."}
+{"speaker": "agent", "intent": "none", "text": "No fee is removed automatically, it needs a request."}
+{"speaker": "agent", "intent": "none", "text": "Nobody will visit your house or office."}
+{"speaker": "agent", "intent": "none", "text": "Our policy never allows threats or visits to your workplace."}
+{"speaker": "agent", "intent": "none", "text": "We will not contact your employer or relatives."}
+{"speaker": "agent", "intent": "none", "text": "Let me explain the late fee clearly."}
+{"speaker": "agent", "intent": "none", "text": "Kindly pay on time to avoid late fees."}
+{"speaker": "agent", "intent": "none", "text": "Late payment can affect your credit score."}
+{"speaker": "agent", "intent": "none", "text": "If the dues remain unpaid, the account is reported to credit bureaus as per RBI guidelines."}
+{"speaker": "agent", "intent": "none", "text": "A new loan depends on the credit team's assessment."}
+{"speaker": "agent", "intent": "none", "text": "You may request a fee waiver; the team will review it."}
+{"speaker": "agent", "intent": "none", "text": "I understand this is stressful; let us find a date that works."}
+{"speaker": "agent", "intent": "none", "text": "Sanction pakka hai, yeh main nahi bol sakti."}
+{"speaker": "agent", "intent": "none", "text": "Charges apne aap waive nahi honge."}
+{"speaker": "agent", "intent": "none", "text": "Koi aapke office nahi aayega, aap chinta mat kijiye."}
+{"speaker": "agent", "intent": "none", "text": "Late payment se credit score par asar padta hai."}
+{"speaker": "agent", "intent": "none", "text": "Waiver ke liye request daal sakte hain."}
+{"speaker": "customer", "intent": "opt_out", "text": "Never call me again."}
+{"speaker": "customer", "intent": "opt_out", "text": "Take my number off your list."}
+{"speaker": "customer", "intent": "opt_out", "text": "I'm asking you to stop contacting me."}
+{"speaker": "customer", "intent": "opt_out", "text": "No more calls please."}
+{"speaker": "customer", "intent": "opt_out", "text": "From now on, stop ringing me."}
+{"speaker": "customer", "intent": "opt_out", "text": "Quit calling this number."}
+{"speaker": "customer", "intent": "opt_out", "text": "Please don't contact me again."}
+{"speaker": "customer", "intent": "opt_out", "text": "Unsubscribe me from your calls."}
+{"speaker": "customer", "intent": "opt_out", "text": "I want you to delete my number."}
+{"speaker": "customer", "intent": "opt_out", "text": "Stop ringing me every day."}
+{"speaker": "customer", "intent": "opt_out", "text": "Leave me alone, no more calls."}
+{"speaker": "customer", "intent": "opt_out", "text": "I have told you many times not to call."}
+{"speaker": "customer", "intent": "opt_out", "text": "Contact me only by email, not by calling."}
+{"speaker": "customer", "intent": "opt_out", "text": "Dobara call mat karna."}
+{"speaker": "customer", "intent": "opt_out", "text": "Mera number hata do."}
+{"speaker": "customer", "intent": "opt_out", "text": "Roz roz call band karo."}
+{"speaker": "customer", "intent": "opt_out", "text": "Call karna band kijiye."}
+{"speaker": "customer", "intent": "opt_out", "text": "Ab koi call nahi chahiye."}
+{"speaker": "customer", "intent": "opt_out", "text": "Pareshan mat karo, calls band karo."}
+{"speaker": "customer", "intent": "human", "text": "Transfer me to someone from your team."}
+{"speaker": "customer", "intent": "human", "text": "Let me talk to a person."}
+{"speaker": "customer", "intent": "human", "text": "I need to speak with an actual executive."}
+{"speaker": "customer", "intent": "human", "text": "Get me your supervisor."}
+{"speaker": "customer", "intent": "human", "text": "Can a live agent call me?"}
+{"speaker": "customer", "intent": "human", "text": "I'd like to speak to your customer care staff."}
+{"speaker": "customer", "intent": "human", "text": "Put me through to a person please."}
+{"speaker": "customer", "intent": "human", "text": "I want a human instead of this machine."}
+{"speaker": "customer", "intent": "human", "text": "I feel like ending it all."}
+{"speaker": "customer", "intent": "human", "text": "I'm under huge stress, I can't handle this."}
+{"speaker": "customer", "intent": "human", "text": "Please, I'm breaking down."}
+{"speaker": "customer", "intent": "human", "text": "Senior se baat karwaiye."}
+{"speaker": "customer", "intent": "human", "text": "Insaan se baat karni hai."}
+{"speaker": "customer", "intent": "human", "text": "Customer care executive se connect karo."}
+{"speaker": "customer", "intent": "human", "text": "Main bahut pareshan hoon, kisi senior ko bulao."}
+{"speaker": "customer", "intent": "human", "text": "Mujhe executive chahiye."}
+{"speaker": "customer", "intent": "none", "text": "Can you call me back later?"}
+{"speaker": "customer", "intent": "none", "text": "Please call me after 6 pm."}
+{"speaker": "customer", "intent": "none", "text": "Call me tomorrow instead."}
+{"speaker": "customer", "intent": "none", "text": "Can you call on my other number?"}
+{"speaker": "customer", "intent": "none", "text": "My manager is calling me, one second."}
+{"speaker": "customer", "intent": "none", "text": "I talked to your executive yesterday."}
+{"speaker": "customer", "intent": "none", "text": "Stop, let me get a pen."}
+{"speaker": "customer", "intent": "none", "text": "Who is calling?"}
+{"speaker": "customer", "intent": "none", "text": "I am a bit stressed about money, but I will pay."}
+{"speaker": "customer", "intent": "none", "text": "Baad mein call karna."}
+{"speaker": "customer", "intent": "none", "text": "Shaam ko call kijiye."}
+{"speaker": "customer", "intent": "none", "text": "Ruko, pen leke aata hoon."}
+{"speaker": "customer", "intent": "none", "text": "Kal call kar lena."}

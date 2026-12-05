@@ -28,6 +28,8 @@ See README §Invariants. TODO: describe the live demo, which re-runs with 1 and 
 - **Rule discipline:** `policy.yaml` phrases are only ever added from train families. When held-out data exposed an over-broad keyword (`manager`, see AI_LOG #10), it was logged and left unchanged rather than tuned away.
 - **Scripted vs free-form text:** disclosures, the verification confirmation and closing/transfer lines are scripted in a real deployment, so they stay close to the script in every family. Customer requests and agent promises or threats are free-form, and that is where held-out families differ. In production, verification should come from a structured event (the identity-check tool call), not from transcript text.
 - **Slices:** ASR noise, split turns, near-miss amounts and Hinglish are each reported separately.
+- **T3 training data:** a hand-written seed plus train-family template lines. A permanent test enforces lexical distance from held-out lines, and it caught three echoes (AI_LOG #14). The threshold and regularisation were fixed before evaluation. Held-out call-level recall is 0.60 with rules only and about 0.83 with T3, with precision still 1.00.
+- **Recommendation:** after T3 is frozen, have someone else write a fresh blind held-out family and report it separately. That is the only clean measure of generalisation, given that the author saw the current held-out lines.
 
 ## 6. Metrics
 

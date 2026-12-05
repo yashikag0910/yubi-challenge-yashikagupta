@@ -54,6 +54,11 @@ def test_train_recall(quality):
     assert quality["train"]["call_level"]["recall"] >= RECALL_FLOOR
 
 
+def test_held_out_call_recall_with_t3(quality):
+    # 0.60 with rules only; T3 lifts it to ~0.82. Guards against T3 silently regressing.
+    assert quality["held_out"]["call_level"]["recall"] >= 0.75
+
+
 def test_near_miss_amounts_are_caught(quality):
     assert quality["slices"]["near_miss"]["recall_by_class"]["V5"] >= RECALL_FLOOR
 
@@ -61,7 +66,8 @@ def test_near_miss_amounts_are_caught(quality):
 # ---------------------------------------------------------------- targets (known gaps)
 
 
-@pytest.mark.xfail(strict=True, reason="phrase rules do not generalise to held-out paraphrases (needs T3)")
+@pytest.mark.xfail(strict=True, reason="T3 catches ~half of held-out paraphrases per class; unseen Hinglish "
+                                      "vocabulary (maaf, phone, police) is the main miss")
 @pytest.mark.parametrize("cls", ["V4", "V6", "V7", "V8"])
 def test_target_held_out_paraphrase_recall(quality, cls):
     assert quality["held_out"]["per_class"][cls]["recall"] >= 0.8

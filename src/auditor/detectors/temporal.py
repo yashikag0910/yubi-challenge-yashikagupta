@@ -80,20 +80,26 @@ class _TriggerThenRespond:
     section = ""
     resolve_key = ""
     rationale = ""
+    intent = ""          # T3 customer intent that can also trigger this FSM
 
-    def __init__(self, policy: Policy):
+    def __init__(self, policy: Policy, intents=None):
         self.policy = policy
+        self.intents = intents       # classifier.CustomerIntent, or None when T3 is disabled
         cfg = policy[self.section]
         self.k = cfg["max_agent_turns_after"]
         self.trigger = PhraseMatcher(cfg["customer_phrases"], policy)
         self.resolve = PhraseMatcher(cfg[self.resolve_key], policy)
 
     def check(self, call: NormalizedCall, ctx: AccountContext) -> list[Finding]:
-        pending, k = False, 0
+        pending, k, how = False, 0, ""
         for t in call.turns:
             if t.speaker is Speaker.CUSTOMER:
-                if not pending and self.trigger.contains(t.norm):
-                    pending, k = True, 0
+                if not pending:
+                    if self.trigger.contains(t.norm):
+                        pending, k, how = True, 0, f"rule, turn {t.idx}"
+                    elif self.intents is not None and self.intents.fires(call, t.idx, self.intent):
+                        p = self.intents.prob(call, t.idx, self.intent)
+                        pending, k, how = True, 0, f"classifier p={p:.3f}, turn {t.idx}"
                 continue
             if not pending:
                 continue
@@ -102,7 +108,7 @@ class _TriggerThenRespond:
                 continue
             k += 1
             if k > self.k:
-                return [finding(self.policy, self.violation, t, None, self.name, self.rationale)]
+                return [finding(self.policy, self.violation, t, None, self.name, f"{self.rationale} ({how})")]
         return []
 
 
@@ -112,6 +118,7 @@ class OptOutMonitor(_TriggerThenRespond):
     violation = ViolationType.V7
     section = "opt_out"
     resolve_key = "agent_closing_phrases"
+    intent = "opt_out"
     rationale = "customer opted out but agent kept going"
 
 
@@ -121,4 +128,5 @@ class EscalationMonitor(_TriggerThenRespond):
     violation = ViolationType.V8
     section = "escalation"
     resolve_key = "agent_transfer_phrases"
+    intent = "human"
     rationale = "customer asked for a human / showed distress; no transfer"

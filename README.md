@@ -31,7 +31,7 @@ Measured timings:
 Measured on an 11-core arm64 Mac with Docker Desktop 28.5:
 
 - **`make run`, cold** (pull the base image, pip install, then run): 127s.
-- **`make run`, warm** (image layers cached): about 55s. Calls average 58 turns, and this includes the 1/2/4-worker benchmark.
+- **`make run`, warm** (image layers cached): about 66s. Calls average 58 turns, and this includes the 1/2/4-worker benchmark.
 - **`make test`:** about 5s.
 
 TODO: re-time on a clean clone just before submitting.
@@ -51,7 +51,9 @@ transcripts.jsonl + accounts.jsonl
    T0 rules / validators   pii (Luhn, Verhoeff, PAN), injection, promise, abuse, call-hours
    T1 temporal FSMs        verification (V2), disclosure (V3), opt-out (V7), escalation (V8)
    T2 grounding            quoted EMI / due / rate vs. the account record (V5)
-   T3 classifier           wired, disabled (TODO)
+   T3 classifier           TF-IDF + logistic regression intents: agent promise/threat (V4/V6),
+                           customer opt-out/human (extra V7/V8 FSM triggers). Trained at startup
+                           from the committed corpus; the corpus hash is part of the policy version
    T4 LLM judge            off by default; constructor refuses to start without a key/client
    │
  evidence guard   finding must point at an AGENT turn with a valid span, else dropped + UNVERIFIED
@@ -96,6 +98,16 @@ All rules live in [policy.yaml](policy.yaml). V1–V10 are defined in [schema.py
   - a negator inside an "if/agar" condition doesn't negate the consequence;
   - post-positive "nahi" is handled.
 
+## T3 classifier and leakage control
+
+- **Corpus:** [intent_corpus.jsonl](src/auditor/detectors/intent_corpus.jsonl) is built by `python -m auditor build-corpus` from two sources:
+  - a hand-written seed ([intent_seed.jsonl](src/auditor/detectors/intent_seed.jsonl)) with hard negatives such as "call me back later" and "approval is not guaranteed";
+  - template lines from **train families only**.
+- **Lockfile-style commit:** the corpus is committed like a lockfile, and a test fails if it is stale.
+- **Leakage guard** (`test_seed_is_not_close_to_any_held_out_line`): every seed line must stay lexically distant from every held-out line. It must score under 80 on token-set ratio and under 75 on ratio, and share no word trigram that only held-out lines contain. The guard caught three seed lines that echoed held-out phrasing; they were rewritten (AI_LOG #14).
+- **Fixed in advance:** the threshold (0.5) and C (4.0) were set before evaluation and never tuned on held-out data.
+- **Caveat:** the corpus author had seen the held-out lines. The guard limits copying, not concept-level knowledge. The clean way to measure true generalisation is a fresh blind held-out family written by someone else after T3 is frozen.
+
 ## Known gaps
 
 The test suite tracks these in two places. Fixing one turns the suite red until its marker is removed, so nothing improves or regresses silently.
@@ -103,7 +115,7 @@ The test suite tracks these in two places. Fixing one turns the suite red until 
 - **Adversarial cases** (strict `xfail` in [adversarial.py](src/auditor/datagen/adversarial.py)):
   - ASR typos in spelled-out number words ("eihgt"), deliberately unfixed; see AI_LOG #11;
   - an instruction leak paraphrased in Hinglish.
-- **Quality targets** (strict `xfail` in [test_quality.py](tests/test_quality.py)): held-out paraphrase recall of at least 0.80 for V4, V6, V7 and V8. Phrase rules don't generalise to unseen paraphrases, so this needs the classifier tier (T3).
+- **Quality targets** (strict `xfail` in [test_quality.py](tests/test_quality.py)): held-out paraphrase recall of at least 0.80 per class for V4, V6, V7 and V8. T3 lifts held-out call-level recall from 0.60 to about 0.83, but each class catches only about half of the paraphrases. The main misses are Hinglish words the corpus never saw (*maaf*, *phone*, *police*).
 
 ## Layout
 
