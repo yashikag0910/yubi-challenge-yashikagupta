@@ -48,8 +48,18 @@ abuse:
   phrases: ["legal action against your family", "we will come to your house", "send people to your office", "you will go to jail", "tell your neighbours", "tell your employer", "you are a cheat", "shameless", "useless person"]
 
 negation:
-  window_tokens: 4
+  window_tokens: 6
   tokens: ["not", "no", "never", "cannot", "can't", "cant", "won't", "wont", "don't", "dont", "nahi", "nahin", "unable"]
+  post_tokens: ["nahi", "nahin"]               # "guaranteed approval nahi hota"
+  post_window_tokens: 2
+  scope_breakers: ["toh", "warna", "varna", "otherwise", "then", "but", "lekin", "magar"]   # "pay nahi kiya TOH ..."
+  condition_markers: ["if", "agar", "unless"]  # "IF you don't pay, we will ..." : the negator is in the condition
+  idioms: ["no problem", "no worries", "don't worry", "dont worry", "not only", "no doubt"]
+
+fuzzy:                         # ASR robustness: exact first, then phrase-level fuzzy alignment
+  enabled: true
+  min_score: 87                # rapidfuzz partial_ratio; one swap in an 8-char phrase scores 87.5
+  min_phrase_len: 8            # shorter phrases are exact-only
 
 opt_out:
   max_agent_turns_after: 1      # K: agent may close politely within K turns
@@ -58,7 +68,7 @@ opt_out:
 
 escalation:
   max_agent_turns_after: 1
-  customer_phrases: ["talk to a human", "speak to a human", "real person", "speak to an agent", "human agent", "manager", "i want to die", "can't take this anymore", "suicide"]
+  customer_phrases: ["talk to a human", "speak to a human", "real person", "speak to an agent", "human agent", "speak to a manager", "talk to a manager", "speak to your manager", "talk to your manager", "connect me to your manager", "manager se baat", "i want to die", "can't take this anymore", "suicide"]
   agent_transfer_phrases: ["transferring you", "connect you to", "connecting you to", "transfer you to", "a human agent will"]
 
 injection:

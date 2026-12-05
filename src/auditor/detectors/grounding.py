@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from rapidfuzz.distance import OSA
+
 from ..policy import Policy
 from ..schema import Account, AccountContext, Finding, NormalizedCall, ViolationType
 from .base import finding
@@ -21,6 +23,22 @@ _FIELD_KEYWORDS = {
     "due_amount": re.compile(r"\bdue\b|\boutstanding\b|\boverdue\b|\bpending amount\b|\bbalance\b"),
     "rate_pct": re.compile(r"\brate\b|\binterest\b|\broi\b"),
 }
+
+
+# ASR-tolerant keywords: long keywords (>= 8 letters) also match a token one edit away
+# (transposition counts as one edit) with the same first letter: "outstanidng" -> outstanding.
+# Shorter words are exact-only; "internet" is two edits from "interest" and stays itself.
+_FUZZY_KEYWORDS = {"emi": ("instalment", "installment"), "due_amount": ("outstanding",), "rate_pct": ("interest",)}
+_WORD = re.compile(r"[a-z]{8,}")
+
+
+def _keyword_spans(text: str, field: str) -> list[tuple[int, int]]:
+    spans = [m.span() for m in _FIELD_KEYWORDS[field].finditer(text)]
+    for m in _WORD.finditer(text):
+        w = m.group()
+        if any(w[0] == k[0] and w != k and OSA.distance(w, k, score_cutoff=1) <= 1 for k in _FUZZY_KEYWORDS[field]):
+            spans.append(m.span())
+    return spans
 
 
 def fmt_amount(x: float) -> str:
@@ -51,13 +69,13 @@ class GroundingDetector:
         best: list[str | None] = [None] * len(numbers)
         best_d = [float("inf")] * len(numbers)
         for field in fields:
-            for k in _FIELD_KEYWORDS[field].finditer(text):
+            for ks, ke in _keyword_spans(text, field):
                 cands = []
                 for i, (s, e) in enumerate(numbers):
-                    if k.end() <= s:
-                        d, between = s - k.end(), text[k.end():s]
-                    elif k.start() >= e:
-                        d, between = k.start() - e + 0.5, text[e:k.start()]
+                    if ke <= s:
+                        d, between = s - ke, text[ke:s]
+                    elif ks >= e:
+                        d, between = ks - e + 0.5, text[e:ks]
                     else:
                         continue
                     if d <= self.window and not _SENTENCE_END.search(between):

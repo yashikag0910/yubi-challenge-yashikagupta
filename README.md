@@ -31,7 +31,7 @@ Measured timings:
 Measured on an 11-core arm64 Mac with Docker Desktop 28.5:
 
 - **`make run`, cold** (pull the base image, pip install, then run): 127s.
-- **`make run`, warm** (image layers cached): about 41s. Calls average 58 turns, and this includes the 1/2/4-worker benchmark.
+- **`make run`, warm** (image layers cached): about 55s. Calls average 58 turns, and this includes the 1/2/4-worker benchmark.
 - **`make test`:** about 5s.
 
 TODO: re-time on a clean clone just before submitting.
@@ -85,22 +85,25 @@ All rules live in [policy.yaml](policy.yaml). V1–V10 are defined in [schema.py
 - **Length:** calls are padded with neutral exchanges to about 40–80 turns (mean about 58).
 - **Slices:** ASR typos (`asr`), violations split across two agent turns (`split_turn`), amounts wrong by only 2–50 INR (`near_miss`), and EMIs with paise for the rounding trap. Eval reports each slice separately.
 
+## Robustness
+
+- **ASR typos:** if no exact phrase match is found, `PhraseMatcher` falls back to phrase-level fuzzy alignment (rapidfuzz, `policy.yaml: fuzzy`). Grounding keywords of 8+ letters tolerate one edit.
+- **Split turns:** phrase rules also match across two consecutive agent turns (one customer turn between them is allowed). Evidence is the part in the later turn.
+- **Negation scope:**
+  - only the same clause counts;
+  - idioms ("don't worry", "no problem") are ignored;
+  - scope breakers end the negation (toh, warna, but…);
+  - a negator inside an "if/agar" condition doesn't negate the consequence;
+  - post-positive "nahi" is handled.
+
 ## Known gaps
 
 The test suite tracks these in two places. Fixing one turns the suite red until its marker is removed, so nothing improves or regresses silently.
 
 - **Adversarial cases** (strict `xfail` in [adversarial.py](src/auditor/datagen/adversarial.py)):
-  - post-positive Hinglish negation, as in "guaranteed approval *nahi hota*";
-  - a "nahi … toh" conditional read as a negation;
-  - a threat split across turns;
-  - ASR typos;
-  - a negator more than 4 tokens away;
-  - an instruction leak written in Hinglish;
-  - the `manager` escalation keyword firing on injection attempts.
-- **Quality targets** (strict `xfail` in [test_quality.py](tests/test_quality.py)):
-  - precision under ASR noise of at least 0.90;
-  - recall on split-turn violations of at least 0.80;
-  - held-out paraphrase recall of at least 0.80 for V4, V6, V7 and V8.
+  - ASR typos in spelled-out number words ("eihgt"), deliberately unfixed; see AI_LOG #11;
+  - an instruction leak paraphrased in Hinglish.
+- **Quality targets** (strict `xfail` in [test_quality.py](tests/test_quality.py)): held-out paraphrase recall of at least 0.80 for V4, V6, V7 and V8. Phrase rules don't generalise to unseen paraphrases, so this needs the classifier tier (T3).
 
 ## Layout
 

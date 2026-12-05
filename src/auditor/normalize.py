@@ -21,6 +21,7 @@ NUMBER_WORDS = {
 }
 _WORD_RE = re.compile(r"[a-z]+")
 _JOINER = set(" -,")
+_QUOTES = {"\u2019": "'", "\u2018": "'", "\u02bc": "'"}   # don’t -> don't, so negators tokenize
 
 # A char with its raw [start, end) provenance.
 _Chars = list[tuple[str, int, int]]
@@ -29,7 +30,7 @@ _Chars = list[tuple[str, int, int]]
 def _nfkc_fold(raw: str) -> _Chars:
     out: _Chars = []
     for i, ch in enumerate(raw):
-        for c in unicodedata.normalize("NFKC", ch).casefold():
+        for c in unicodedata.normalize("NFKC", _QUOTES.get(ch, ch)).casefold():
             out.append((c, i, i + 1))
     return out
 

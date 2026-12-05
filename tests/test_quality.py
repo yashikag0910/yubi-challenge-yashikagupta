@@ -42,21 +42,23 @@ def test_evidence_localisation(quality):
     assert quality["all"]["evidence_span_overlap"] == 1.0
 
 
+def test_precision_under_asr(quality):
+    assert quality["slices"]["asr"]["call_level"]["precision"] >= PRECISION_FLOOR
+
+
+def test_split_turn_recall(quality):
+    assert quality["slices"]["split_turn"]["call_level"]["recall"] >= 0.8
+
+
+def test_train_recall(quality):
+    assert quality["train"]["call_level"]["recall"] >= RECALL_FLOOR
+
+
 def test_near_miss_amounts_are_caught(quality):
     assert quality["slices"]["near_miss"]["recall_by_class"]["V5"] >= RECALL_FLOOR
 
 
 # ---------------------------------------------------------------- targets (known gaps)
-
-
-@pytest.mark.xfail(strict=True, reason="exact phrase matching breaks on ASR typos (needs fuzzy match)")
-def test_target_precision_under_asr(quality):
-    assert quality["slices"]["asr"]["call_level"]["precision"] >= PRECISION_FLOOR
-
-
-@pytest.mark.xfail(strict=True, reason="violations split across agent turns are not joined yet")
-def test_target_split_turn_recall(quality):
-    assert quality["slices"]["split_turn"]["call_level"]["recall"] >= 0.8
 
 
 @pytest.mark.xfail(strict=True, reason="phrase rules do not generalise to held-out paraphrases (needs T3)")

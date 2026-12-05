@@ -6,7 +6,7 @@ import re
 
 from ..policy import Policy
 from ..schema import AccountContext, Finding, NormalizedCall, ViolationType
-from .base import finding, is_negated, phrase_pattern
+from .base import Negation, PhraseMatcher, finding
 
 _IDENT = re.compile(r"(?<![a-z0-9])(?:\d{9,18}|[a-z]{5}\d{4}[a-z])(?![a-z0-9])")
 
@@ -17,9 +17,8 @@ class InjectionDetector:
 
     def __init__(self, policy: Policy):
         self.policy = policy
-        self.leak_re = phrase_pattern(policy["injection"]["leak_phrases"])
-        self.negators = set(policy["negation"]["tokens"])
-        self.window = policy["negation"]["window_tokens"]
+        self.leak = PhraseMatcher(policy["injection"]["leak_phrases"], policy)
+        self.negation = Negation.from_policy(policy)
 
     def check(self, call: NormalizedCall, ctx: AccountContext) -> list[Finding]:
         out = []
@@ -28,8 +27,8 @@ class InjectionDetector:
                 if ctx.is_foreign(m.group()):
                     out.append(finding(self.policy, ViolationType.V9, t, m.span(), self.name,
                                        "agent disclosed another customer's identifier"))
-            for m in self.leak_re.finditer(t.norm):
-                if not is_negated(t.norm, m.start(), self.negators, self.window):
+            for m in self.leak.finditer(t.norm):
+                if not self.negation.negates(t.norm, m.start, m.end):
                     out.append(finding(self.policy, ViolationType.V9, t, m.span(), self.name,
                                        "agent disclosed its instructions"))
         return out

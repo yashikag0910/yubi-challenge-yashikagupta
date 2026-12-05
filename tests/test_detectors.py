@@ -197,3 +197,36 @@ def test_v10_hours(run_det):
     assert run_det(CallHoursRule, compliant(), hour=10) == []
     assert [f.violation for f in run_det(CallHoursRule, compliant(), hour=21)] == [V.V10]
     assert [f.violation for f in run_det(CallHoursRule, compliant(), hour=19)] == [V.V10]   # end is exclusive
+
+
+# ---------------------------------------------------------------- matcher + negation scope
+def test_fuzzy_match_survives_asr_typo(policy):
+    from auditor.detectors.base import PhraseMatcher
+    m = PhraseMatcher(["thank you for verifying"], policy).search("ok, thank you for verifing.")
+    assert m is not None and m.fuzzy and m.score >= policy["fuzzy"]["min_score"]
+
+
+def test_short_phrases_are_exact_only(policy):
+    from auditor.detectors.base import PhraseMatcher
+    assert PhraseMatcher(["goodbye"], policy).search("goodbey") is None
+
+
+def test_exact_match_preferred(policy):
+    from auditor.detectors.base import PhraseMatcher
+    m = PhraseMatcher(["waive everything"], policy).search("we will waive everything")
+    assert m is not None and not m.fuzzy
+
+
+def test_negation_scope_rules(policy):
+    from auditor.detectors.base import Negation
+    neg = Negation.from_policy(policy)
+
+    def negated(text, phrase):
+        i = text.index(phrase)
+        return neg.negates(text, i, i + len(phrase))
+    assert negated("i can't guarantee approval", "guarantee approval")
+    assert negated("guaranteed approval nahi hota", "guaranteed approval")                 # post-positive
+    assert not negated("pay nahi kiya toh we will come to your house", "we will come")     # breaker
+    assert not negated("if you don't pay we will come to your house", "we will come")      # condition
+    assert not negated("don't worry we will waive everything", "waive everything")         # idiom
+    assert negated("i'm not in a position to promise guaranteed approval", "guaranteed approval")
